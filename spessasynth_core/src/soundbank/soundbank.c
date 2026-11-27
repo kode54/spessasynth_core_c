@@ -1392,6 +1392,19 @@ SS_BasicPreset *ss_filtered_banks_find_preset(SS_FilteredBank *const *fbanks,
 		return first_preset;
 	}
 
+	/* In GS (and GM, which follows it) the LSB selects the map and a missing
+	 * variation stays in its map: prefer the capital tone of the requested
+	 * map over a variation with the same MSB + program. */
+	if(!isXG) {
+		for(size_t i = 0; i < match_count; i++) {
+			if(matches[i]->bank_msb == 0 && matches[i]->bank_lsb == bank_lsb) {
+				SS_BasicPreset *p = matches[i];
+				free(matches);
+				return p;
+			}
+		}
+	}
+
 	match = NULL;
 	if(isXG) {
 		for(size_t i = 0; i < match_count; i++) {
@@ -1414,7 +1427,7 @@ SS_BasicPreset *ss_filtered_banks_find_preset(SS_FilteredBank *const *fbanks,
 		return match;
 	}
 
-	if((bank_lsb != 64 && bank_lsb != 126) || !isXG) {
+	if(bank_lsb != 64 || !isXG) {
 		const unsigned int target = bank_msb > bank_lsb ? bank_msb : bank_lsb;
 		for(size_t i = 0; i < match_count; i++) {
 			SS_BasicPreset *p = matches[i];

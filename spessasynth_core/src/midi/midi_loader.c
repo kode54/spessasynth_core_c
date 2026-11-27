@@ -335,6 +335,9 @@ static void scan_loops(SS_MIDIFile *m) {
 				if(!is_cc(e) || e->data[0] != 111 || e->data[1] != 0) continue;
 				if(loop_start == LOOP_UNSET || e->ticks < loop_start)
 					loop_start = e->ticks;
+				/* RPG Maker players seek straight back to the marker;
+				 * nothing is reset or replayed (EasyRPG Player, mkxp-z). */
+				loop_type = SS_LOOP_TYPE_SOFT;
 			}
 		}
 	}
@@ -675,7 +678,7 @@ static void resolve_track_ports(SS_MIDIFile *m) {
 
 	for(size_t ti = 0; ti < m->track_count; ti++) {
 		SS_MIDITrack *track = &m->tracks[ti];
-		int port = -1;             /* from 0x21; last one in the track wins */
+		int port = -1;             /* from 0x21; first one in the track wins */
 		char device[PORT_NAME_MAX_LEN]; /* from 0x09; first one in the track wins */
 		device[0] = '\0';
 
@@ -688,7 +691,11 @@ static void resolve_track_ports(SS_MIDIFile *m) {
 			if(e->data_length == 0) continue;
 
 			if(e->status_byte == SS_META_MIDI_PORT) {
-				port = (int)e->data[0];
+				/* The track starts on its first port event; later ones
+				 * switch it during playback. MuseScore writes the port
+				 * event after the channel setup it applies to, and puts
+				 * setups for other ports on tracks without notes. */
+				if(port < 0) port = (int)e->data[0];
 			} else if(e->status_byte == SS_META_DEVICE_NAME && device[0] == '\0') {
 				port_name_normalize(e->data, e->data_length, device,
 				                    sizeof(device));
@@ -703,14 +710,204 @@ static void resolve_track_ports(SS_MIDIFile *m) {
 		if(port < 0 && use_inst)
 			port = inst_name[ti];
 
-		if(port >= 0) {
+		if(port >= 0)
 			track->port = port % SS_MIDI_PORT_COUNT;
-			if(track->port > 0) m->is_multi_port = true;
-		}
 	}
 
 	free(inst_name);
 	free(inst_channels);
+}
+
+/* ── Port channel offsets ────────────────────────────────────────────────── */
+
+/* Is this a note-on with velocity above 0? Velocity-zero note-ons are
+ * note-offs for routing purposes: a track whose only notes have velocity 0
+ * does not count as playing. */
+static bool is_routing_note_on(const SS_MIDIMessage *e) {
+	return (e->status_byte & 0xF0) == 0x90 && e->data_length >= 2 &&
+	       e->data[1] > 0;
+}
+
+/* The ports a single track plays notes on, following its port switches.
+ * played is a SS_MIDI_PORT_COUNT-sized flag array, cleared by the caller. */
+static void track_played_ports(const SS_MIDITrack *t, bool *played) {
+	int port = t->port;
+	for(size_t ei = 0; ei < t->event_count; ei++) {
+		const SS_MIDIMessage *e = &t->events[ei];
+		if(e->status_byte == SS_META_MIDI_PORT) {
+			if(e->data_length > 0)
+				port = (int)e->data[0] % SS_MIDI_PORT_COUNT;
+			continue;
+		}
+		if(port >= 0 && is_routing_note_on(e))
+			played[port] = true;
+	}
+}
+
+/*
+ * Assign channel offsets to the ports that play notes, and mark them in
+ * m->note_ports. Mirrors upstream BasicMIDI.determinePorts:
+ *
+ *   - Only ports that play notes get channels. A voice message or part
+ *     SysEx on any other port is dropped; global SysEx still applies.
+ *   - Offsets go first to the starting ports the tracks play notes on (in
+ *     track order), then to the other ports in the time order of their
+ *     first note. A port a track switches to without playing a note there
+ *     gets nothing (a stray port event at the end).
+ *   - If no track with notes declares a port, the port numbers say nothing
+ *     about routing: every named port shares the first 16 channels.
+ *   - Tracks without a port use the lowest port that plays notes.
+ *
+ * Ports are already folded into [0, SS_MIDI_PORT_COUNT) by
+ * resolve_track_ports; mid-song port events are folded the same way here.
+ */
+static void determine_port_offsets(SS_MIDIFile *m) {
+	free(m->port_channel_offset_map);
+	m->port_channel_offset_map = NULL;
+	m->port_channel_offset_map_count = 0;
+	memset(m->note_ports, 0, sizeof(m->note_ports));
+	m->is_multi_port = false;
+
+	int offsets[SS_MIDI_PORT_COUNT];
+	bool has_offset[SS_MIDI_PORT_COUNT];
+	bool playing[SS_MIDI_PORT_COUNT];
+	memset(offsets, 0, sizeof(offsets));
+	memset(has_offset, 0, sizeof(has_offset));
+	memset(playing, 0, sizeof(playing));
+	int next_offset = 0;
+
+	/* Starting ports the tracks play notes on, in track order. */
+	bool *played = (bool *)malloc(SS_MIDI_PORT_COUNT * sizeof(bool));
+	for(size_t ti = 0; ti < m->track_count; ti++) {
+		const SS_MIDITrack *t = &m->tracks[ti];
+		if(played) {
+			memset(played, 0, SS_MIDI_PORT_COUNT * sizeof(bool));
+			track_played_ports(t, played);
+			for(int p = 0; p < SS_MIDI_PORT_COUNT; p++)
+				if(played[p]) playing[p] = true;
+		}
+		int sp = t->port;
+		if(sp >= 0 && played && played[sp] && !has_offset[sp]) {
+			has_offset[sp] = true;
+			offsets[sp] = next_offset;
+			next_offset += 16;
+		}
+	}
+
+	/* Then the other ports, in the time order of their first note. */
+	{
+		if(ss_midi_ensure_timeline(m)) {
+			int *cur = (int *)malloc(m->track_count * sizeof(int));
+			if(cur) {
+				for(size_t ti = 0; ti < m->track_count; ti++)
+					cur[ti] = m->tracks[ti].port;
+				for(size_t ei = 0; ei < m->timeline_count; ei++) {
+					const SS_MIDIMessage *e = &m->timeline[ei];
+					size_t ti = e->track_index;
+					if(ti >= m->track_count) continue;
+					if(e->status_byte == SS_META_MIDI_PORT) {
+						if(e->data_length > 0)
+							cur[ti] = (int)e->data[0] % SS_MIDI_PORT_COUNT;
+						continue;
+					}
+					int p = cur[ti];
+					if(p >= 0 && is_routing_note_on(e)) {
+						playing[p] = true;
+						if(!has_offset[p]) {
+							has_offset[p] = true;
+							offsets[p] = next_offset;
+							next_offset += 16;
+						}
+					}
+				}
+				free(cur);
+			}
+		}
+	}
+	free(played);
+
+	/* No port events at all: try the track-name convention (PartA / A1,
+	 * PartB / B1, ... up to D). Only tracks with notes give the port its
+	 * channels. */
+	if(next_offset == 0) {
+		for(size_t ti = 0; ti < m->track_count; ti++) {
+			SS_MIDITrack *t = &m->tracks[ti];
+			const char *n = t->name;
+			int port;
+			if(strstr(n, "PartA") || (n[0] == 'A' && n[1] >= '0' && n[1] <= '9'))
+				port = 0;
+			else if(strstr(n, "PartB") || (n[0] == 'B' && n[1] >= '0' && n[1] <= '9'))
+				port = 1;
+			else if(strstr(n, "PartC") || (n[0] == 'C' && n[1] >= '0' && n[1] <= '9'))
+				port = 2;
+			else if(strstr(n, "PartD") || (n[0] == 'D' && n[1] >= '0' && n[1] <= '9'))
+				port = 3;
+			else
+				continue;
+			t->port = port;
+			bool has_note = false;
+			for(size_t ei = 0; ei < t->event_count; ei++)
+				if(is_routing_note_on(&t->events[ei])) { has_note = true; break; }
+			if(!has_note) continue;
+			has_offset[port] = true;
+			offsets[port] = port * 16;
+			playing[port] = true;
+		}
+	}
+
+	/* Tracks without a port use the lowest port that plays notes. */
+	int default_port = -1;
+	for(int p = 0; p < SS_MIDI_PORT_COUNT; p++)
+		if(playing[p]) { default_port = p; break; }
+	if(default_port < 0) default_port = 0;
+	for(size_t ti = 0; ti < m->track_count; ti++)
+		if(m->tracks[ti].port < 0)
+			m->tracks[ti].port = default_port;
+
+	/* The ports that play notes get channels. If no track with notes
+	 * declared a port, every named port shares the first 16 channels, so a
+	 * setup track naming port 1 still reaches the notes. */
+	bool any_playing = false;
+	for(int p = 0; p < SS_MIDI_PORT_COUNT; p++)
+		if(playing[p]) { any_playing = true; break; }
+	if(any_playing) {
+		for(int p = 0; p < SS_MIDI_PORT_COUNT; p++)
+			m->note_ports[p] = playing[p];
+	} else {
+		for(size_t ti = 0; ti < m->track_count; ti++) {
+			const SS_MIDITrack *t = &m->tracks[ti];
+			for(size_t ei = 0; ei < t->event_count; ei++) {
+				const SS_MIDIMessage *e = &t->events[ei];
+				if(e->status_byte == SS_META_MIDI_PORT && e->data_length > 0)
+					m->note_ports[e->data[0] % SS_MIDI_PORT_COUNT] = true;
+			}
+			if(t->port >= 0) m->note_ports[t->port] = true;
+		}
+	}
+
+	/* Dense map over the folded port range; ports without notes read 0 but
+	 * are gated by note_ports. Always at least one entry (port 0). */
+	m->port_channel_offset_map =
+		(int *)calloc(SS_MIDI_PORT_COUNT, sizeof(int));
+	if(m->port_channel_offset_map) {
+		m->port_channel_offset_map_count = SS_MIDI_PORT_COUNT;
+		for(int p = 0; p < SS_MIDI_PORT_COUNT; p++)
+			m->port_channel_offset_map[p] = has_offset[p] ? offsets[p] : 0;
+	}
+
+	/* Multi-port only when the ports that play use distinct offsets. */
+	int distinct[SS_MIDI_PORT_COUNT];
+	size_t distinct_count = 0;
+	for(int p = 0; p < SS_MIDI_PORT_COUNT; p++) {
+		if(!m->note_ports[p]) continue;
+		int off = m->port_channel_offset_map ?
+			m->port_channel_offset_map[p] : 0;
+		bool seen = false;
+		for(size_t i = 0; i < distinct_count; i++)
+			if(distinct[i] == off) { seen = true; break; }
+		if(!seen) distinct[distinct_count++] = off;
+	}
+	m->is_multi_port = distinct_count >= 2;
 }
 
 /* ── parseInternal — builds tempo map, loop, duration, key range ─────────── */
@@ -737,12 +934,8 @@ static void midi_parse_internal(SS_MIDIFile *m) {
 	 * final, folded numbers to size the channel-offset map. */
 	resolve_track_ports(m);
 
-	int max_port = 0;
-
 	for(size_t ti = 0; ti < m->track_count; ti++) {
 		SS_MIDITrack *track = &m->tracks[ti];
-		int track_port = (track->port >= 0) ? track->port : 0;
-		if(track_port > max_port) max_port = track_port;
 
 		for(size_t ei = 0; ei < track->event_count; ei++) {
 			SS_MIDIMessage *e = &track->events[ei];
@@ -868,17 +1061,8 @@ static void midi_parse_internal(SS_MIDIFile *m) {
 	/* Compute duration */
 	m->duration = ss_midi_ticks_to_seconds(m, m->last_voice_event_tick);
 
-	/* Build port_channel_offset_map */
-	if(m->is_multi_port) {
-		size_t map_size = (size_t)(max_port + 1);
-		free(m->port_channel_offset_map);
-		m->port_channel_offset_map = (int *)calloc(map_size, sizeof(int));
-		if(m->port_channel_offset_map) {
-			for(int p = 0; p <= max_port; p++)
-				m->port_channel_offset_map[p] = p * 16;
-			m->port_channel_offset_map_count = map_size;
-		}
-	}
+	/* Assign channel offsets to the ports that play notes. */
+	determine_port_offsets(m);
 
 	(void)karaoke_has_title;
 }

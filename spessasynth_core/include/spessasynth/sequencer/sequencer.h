@@ -25,6 +25,10 @@ extern "C" {
 typedef struct {
 	SS_MIDIFile *midi; /* non-owning */
 	size_t event_index;
+	/* Current MIDI port of every track, starting at the track's first port
+	 * and switched by MIDI Port events during playback, seeking and loop
+	 * jumps. Owned; NULL falls back to the static track ports. */
+	int *track_ports;
 } SS_SequencerSong;
 
 /**

@@ -120,6 +120,13 @@ bool ss_midi_parse_rmidi(SS_MIDIFile *m, SS_File *file, size_t size) {
 				const size_t ifd = ip;
 				size_t ifdlen = ifend - ip;
 
+				/* Empty chunks are illegal, drop them. */
+				if(ifsz == 0) {
+					ip = ifend;
+					if(ip & 1) ip++;
+					continue;
+				}
+
 #define RMIDI_SET(field) rmidi_set_field(&m->rmidi_info.field, &m->rmidi_info.field##_len, file, ifd, ifdlen)
 				if(strcmp(ifid, "INAM") == 0) {
 					RMIDI_SET(name);
@@ -128,7 +135,10 @@ bool ss_midi_parse_rmidi(SS_MIDIFile *m, SS_File *file, size_t size) {
 				} else if(strcmp(ifid, "IALB") == 0) {
 					RMIDI_SET(album);
 				} else if(strcmp(ifid, "IPRD") == 0) {
-					RMIDI_SET(album);
+					/* IALB is the canonical album chunk; IPRD only fills in
+					 * when it is absent. */
+					if(m->rmidi_info.album_len == 0)
+						RMIDI_SET(album);
 				} else if(strcmp(ifid, "IGNR") == 0) {
 					RMIDI_SET(genre);
 				} else if(strcmp(ifid, "IPIC") == 0) {
@@ -152,10 +162,15 @@ bool ss_midi_parse_rmidi(SS_MIDIFile *m, SS_File *file, size_t size) {
 				} else if(strcmp(ifid, "MENC") == 0) {
 					RMIDI_SET(midi_encoding);
 				} else if(strcmp(ifid, "DBNK") == 0) {
-					/* 2-byte little-endian bank offset */
-					if(ifdlen >= 2)
-						m->bank_offset = ss_file_read_le16(file, ifd);
-					found_dbnk = true;
+					/* 2-byte little-endian bank offset, 0..127. Invalid
+					 * offsets are treated as missing, not as zero. */
+					if(ifdlen == 2) {
+						int offset = (int)ss_file_read_le16(file, ifd);
+						if(offset <= 127) {
+							m->bank_offset = offset;
+							found_dbnk = true;
+						}
+					}
 				}
 #undef RMIDI_SET
 				ip = ifend;

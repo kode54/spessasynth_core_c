@@ -24,30 +24,23 @@ static double read_tempo_bpm(const uint8_t *d) {
 	return 60000000.0 / (double)us;
 }
 
-/** Compute the effective channel for a message, applying the multi-port
- *  channel offset determined by the message's source track. */
-static int effective_channel(const SS_MIDIFile *midi,
-                             const SS_MIDIMessage *e) {
-	int ch = e->status_byte & 0x0F;
-	if(!midi->is_multi_port || !midi->port_channel_offset_map) return ch;
-	size_t ti = e->track_index;
-	if(ti >= midi->track_count) return ch;
-	int port = midi->tracks[ti].port;
-	if(port < 0) return ch;
-	if((size_t)port >= midi->port_channel_offset_map_count) return ch;
-	return ch + midi->port_channel_offset_map[port];
+/** The channel offset of a port, or -1 when nothing plays on it: its voice
+ *  messages and part SysEx are dropped, only global SysEx still applies.
+ *  A file that never ran port analysis (no map) routes everything to port 0. */
+static int port_offset(const SS_MIDIFile *midi, int port) {
+	if(port < 0 || port >= SS_MIDI_PORT_COUNT) return -1;
+	if(!midi->port_channel_offset_map) return 0;
+	if(!midi->note_ports[port]) return -1;
+	if((size_t)port >= midi->port_channel_offset_map_count) return 0;
+	return midi->port_channel_offset_map[port];
 }
 
-/** Compute the effective port for a sysex message. */
-static int effective_port(const SS_MIDIFile *midi,
-                          const SS_MIDIMessage *e) {
-	if(!midi->is_multi_port || !midi->port_channel_offset_map) return 0;
-	size_t ti = e->track_index;
-	if(ti >= midi->track_count) return 0;
-	int port = midi->tracks[ti].port;
-	if(port < 0) return 0;
-	if((size_t)port >= midi->port_channel_offset_map_count) return 0;
-	return midi->port_channel_offset_map[port] / 16;
+/** The current port of a track: the playback-followed one when available,
+ *  the static starting port otherwise. */
+static int track_current_port(const SS_SequencerSong *song, size_t ti) {
+	if(!song || ti >= song->midi->track_count) return -1;
+	if(song->track_ports) return song->track_ports[ti];
+	return song->midi->tracks[ti].port;
 }
 
 /* ── Embedded RMIDI soundbank (load/unload into processor) ───────────────── */
@@ -243,8 +236,15 @@ bool ss_sequencer_load_midi(SS_Sequencer *seq, SS_MIDIFile *midi) {
 
 	SS_SequencerSong *song = &seq->songs[seq->song_count];
 	song->midi = midi;
+	song->track_ports = NULL;
 	if(!ss_midi_ensure_timeline(midi)) return false;
 	song->event_index = 0;
+	if(midi->track_count > 0) {
+		song->track_ports = (int *)malloc(midi->track_count * sizeof(int));
+		if(song->track_ports)
+			for(size_t ti = 0; ti < midi->track_count; ti++)
+				song->track_ports[ti] = midi->tracks[ti].port;
+	}
 	seq->song_count++;
 
 	if(seq->current_song_index == ~0UL) {
@@ -270,6 +270,10 @@ bool ss_sequencer_load_midi(SS_Sequencer *seq, SS_MIDIFile *midi) {
 
 void ss_sequencer_clear(SS_Sequencer *seq) {
 	unload_embedded_bank(seq);
+	for(size_t i = 0; i < seq->song_count; i++) {
+		free(seq->songs[i].track_ports);
+		seq->songs[i].track_ports = NULL;
+	}
 	seq->song_count = 0;
 	seq->current_song_index = -1;
 	seq->is_playing = false;
@@ -297,6 +301,10 @@ static void dispatch_voice_event(SS_Sequencer *seq, const SS_MIDIFile *midi,
                                  const SS_MIDIMessage *e, double t);
 static void dispatch_sysex_event(SS_Sequencer *seq, const SS_MIDIFile *midi,
                                  const SS_MIDIMessage *e, double t);
+static void dispatch_voice_at_offset(SS_Sequencer *seq, const SS_MIDIMessage *e,
+                                     int off, double t);
+static void dispatch_sysex_at_offset(SS_Sequencer *seq, const SS_MIDIMessage *e,
+                                     int off, double t);
 static void dispatch_reset(SS_Sequencer *seq);
 static void dispatch_all_notes_off(SS_Sequencer *seq);
 
@@ -414,6 +422,13 @@ static void seek_to(SS_Sequencer *seq, size_t target_tick,
 	double played = 0.0;
 	double one_tick_sec = (midi->time_division > 0) ? (60.0 / (120.0 * (double)midi->time_division)) : (60.0 / (120.0 * 480.0));
 
+	/* Follow the tracks' ports exactly like a fresh playback: start on each
+	 * track's first port, switch on MIDI Port events as they are passed. */
+	int *seek_ports = (int *)malloc(midi->track_count * sizeof(int));
+	if(seek_ports)
+		for(size_t ti = 0; ti < midi->track_count; ti++)
+			seek_ports[ti] = midi->tracks[ti].port;
+
 	while(song->event_index < midi->timeline_count) {
 		SS_MIDIMessage *e = &midi->timeline[song->event_index];
 		if(by_ticks) {
@@ -433,9 +448,19 @@ static void seek_to(SS_Sequencer *seq, size_t target_tick,
 				one_tick_sec = 60.0 / (bpm * (double)midi->time_division);
 		}
 
+		if(sb == SS_META_MIDI_PORT) {
+			if(seek_ports && e->data_length > 0 &&
+			   e->track_index < midi->track_count)
+				seek_ports[e->track_index] =
+					(int)e->data[0] % SS_MIDI_PORT_COUNT;
+		}
+
 		if(sb >= 0x80 && sb < 0xF0) {
 			const uint8_t type = sb & 0xF0;
-			const int chan = effective_channel(midi, e);
+			int port = (seek_ports && e->track_index < midi->track_count)
+				? seek_ports[e->track_index] : -1;
+			const int off = port_offset(midi, port);
+			const int chan = off >= 0 ? off + (sb & 0x0F) : -1;
 			SS_SeekChannelState *cs =
 			(snapshot && chan >= 0 && chan < channel_count) ? &snapshot[chan] : NULL;
 
@@ -455,18 +480,22 @@ static void seek_to(SS_Sequencer *seq, size_t target_tick,
 					} else if(seek_cc_is_non_skippable(cc)) {
 						/* Bank selects, parameter selection and data entry
 						 * carry sequencing that a snapshot cannot express. */
-						dispatch_voice_event(seq, midi, e, now);
+						if(off >= 0)
+							dispatch_voice_at_offset(seq, e, off, now);
 					} else {
 						cs->controllers[cc] = (int16_t)(value << 7);
 					}
 				}
 			} else if(type == 0xC0 || type == 0xD0) {
 				/* Program change and channel pressure go through live. */
-				dispatch_voice_event(seq, midi, e, now);
+				if(off >= 0)
+					dispatch_voice_at_offset(seq, e, off, now);
 			}
 			/* Note-off and poly pressure are simply skipped. */
 		} else if(sb == 0xF0) {
-			dispatch_sysex_event(seq, midi, e, now);
+			int port = (seek_ports && e->track_index < midi->track_count)
+				? seek_ports[e->track_index] : -1;
+			dispatch_sysex_at_offset(seq, e, port_offset(midi, port), now);
 		}
 
 		if(song->event_index < midi->timeline_count) {
@@ -475,6 +504,7 @@ static void seek_to(SS_Sequencer *seq, size_t target_tick,
 			played += one_tick_sec * (double)d;
 		}
 	}
+	free(seek_ports);
 
 	seq->one_tick_seconds = one_tick_sec;
 
@@ -587,31 +617,121 @@ static void dispatch_port_select(SS_Sequencer *seq, int port, double t) {
 	seq->ports_active |= 1ULL << port;
 }
 
-/** Dispatch a voice event (non-meta, non-SysEx) via the sink. */
-static void dispatch_voice_event(SS_Sequencer *seq, const SS_MIDIFile *midi,
-                                 const SS_MIDIMessage *e, double t) {
-	int eff = effective_channel(midi, e);
-	dispatch_port_select(seq, eff >> 4, t);
-	int ch = eff & 0x0F;
+/** Dispatch a voice event at an already-resolved channel offset. */
+static void dispatch_voice_at_offset(SS_Sequencer *seq, const SS_MIDIMessage *e,
+                                     int off, double t) {
+	dispatch_port_select(seq, off >> 4, t);
 
 	uint8_t buf[3];
-	buf[0] = (uint8_t)((e->status_byte & 0xF0) | ch);
+	/* The port offset is a multiple of 16, so the message's own channel
+	 * nibble is the channel within the port. */
+	buf[0] = e->status_byte;
 	size_t len = 1;
 	for(size_t i = 0; i < e->data_length && len < 3; i++)
 		buf[len++] = e->data[i];
 	dispatch_midi(seq, buf, len, t);
 }
 
-/** Dispatch a SysEx event via the sink, re-prepending the 0xF0 status. */
-static void dispatch_sysex_event(SS_Sequencer *seq, const SS_MIDIFile *midi,
+/** Dispatch a voice event (non-meta, non-SysEx) via the sink. A port without
+ *  notes has no channels: its voice messages go nowhere. */
+static void dispatch_voice_event(SS_Sequencer *seq, const SS_MIDIFile *midi,
                                  const SS_MIDIMessage *e, double t) {
-	if(e->data_length == 0) return;
-	int port = effective_port(midi, e);
-	dispatch_port_select(seq, port, t);
+	int port = track_current_port(current_song(seq), e->track_index);
+	int off = port_offset(midi, port);
+	if(off < 0) return;
+	dispatch_voice_at_offset(seq, e, off, t);
+}
 
-	/* Our SS_MIDIMessage stores the SysEx body without the leading 0xF0,
-	 * but the callback contract (and MIDI byte-stream convention) wants
-	 * it.  Prepend into a temp buffer. */
+/*
+ * Recognize SysEx that applies device-wide, for the note-less-port drop
+ * rule in callback mode: only fully global, recognized SysEx still goes
+ * out (a reset on any port resets the whole device). This mirrors the
+ * channel-less forms of upstream's MIDIUtils.analyzeSysEx at address-block
+ * granularity — GS system/effect-common/drum-setup, XG system/reverb/
+ * insertion/display, universal GM system and master device control.
+ * Anything unrecognized or part-addressed is dropped, as upstream drops it.
+ */
+static bool sysex_is_fully_global(const uint8_t *d, size_t len) {
+	/* Lengths count the trailing F7 (and any Roland checksum before it),
+	 * exactly like the data upstream's analyzeSysEx receives. */
+	if(len < 3) return false;
+	switch(d[0]) {
+		case 0x7e: /* Universal non-realtime */
+		case 0x7f: /* Universal realtime */
+			if(len < 4) return false;
+			if(d[0] == 0x7f && d[2] == 0x04) {
+				/* Device control: master volume/balance/fine/coarse */
+				if(d[3] >= 0x01 && d[3] <= 0x04) return len >= 6;
+				/* Global parameter control (reverb/chorus slot path) */
+				return d[3] == 0x05 && len >= 10 &&
+				       d[4] == 1 && d[5] == 1 && d[6] == 1 && d[7] == 1 &&
+				       (d[8] == 1 || d[8] == 2);
+			}
+			/* GM system on/off, GM2 system on */
+			return d[0] == 0x7e && d[2] == 0x09 &&
+			       d[3] >= 0x01 && d[3] <= 0x03;
+		case 0x41: /* Roland GS */
+			if(len < 10 || d[3] != 0x12) return false;
+			if(d[2] == 0x45) return true; /* display data */
+			if(d[2] != 0x42) return false;
+			{
+				uint8_t a1 = d[4], a2 = d[5], a3 = d[6];
+				/* GS reset / mode set / GS off */
+				if(a2 == 0x00 && a3 == 0x7f && (a1 == 0x00 || a1 == 0x40))
+					return d[7] == 0x00 || d[7] == 0x01 || d[7] == 0x7f;
+				/* Master tune/volume/key-shift/pan */
+				if(a1 == 0x40 && a2 == 0x00)
+					return a3 == 0x00 ? len >= 11 :
+					       (a3 == 0x04 || a3 == 0x05 || a3 == 0x06);
+				/* Reverb/chorus/delay common parameters */
+				if(a1 == 0x40 && a2 == 0x01)
+					return a3 >= 0x30 && a3 <= 0x5a;
+				/* Drum setup parameters (map-wide, no channel) */
+				if(a1 == 0x41 || a1 == 0x51)
+					return (a2 & 0x0f) >= 1 && (a2 & 0x0f) <= 6;
+				return false;
+			}
+		case 0x43: /* Yamaha XG */
+			if(len < 7 || d[2] != 0x4c || (d[1] & 0xf0) != 0x10)
+				return false;
+			{
+				uint8_t a1 = d[3], a2 = d[4];
+				if(a1 == 0x06 || a1 == 0x07) return true; /* display */
+				if(a1 == 0x00 && a2 == 0x00) {
+					uint8_t a3 = d[5];
+					if(a3 == 0x00) return len >= 10; /* master tune */
+					return a3 == 0x04 || a3 == 0x05 || a3 == 0x06 ||
+					       a3 == 0x7e || a3 == 0x7f;
+				}
+				if(a1 == 0x02 && a2 == 0x01) return true; /* reverb */
+				if(a1 == 0x03) return true; /* insertion */
+				return false;
+			}
+		default:
+			return false;
+	}
+}
+
+/** Dispatch a SysEx event at an already-resolved channel offset (-1 for a
+ *  port without notes). Re-prepends the 0xF0 status the sink contract wants. */
+static void dispatch_sysex_at_offset(SS_Sequencer *seq, const SS_MIDIMessage *e,
+                                     int off, double t) {
+	if(e->data_length == 0) return;
+	if(off < 0) {
+		if(seq->callbacks.midi_command) {
+			/* Only fully global SysEx goes out, on the first port:
+			 * it is device-wide anyway. */
+			if(!sysex_is_fully_global(e->data, e->data_length)) return;
+			off = 0;
+		} else {
+			/* Route past the last channel: part messages fall out of
+			 * the processor's range and drop, global ones still apply. */
+			off = seq->proc ? ((seq->proc->channel_count + 15) / 16) * 16
+			                : SS_MIDI_PORT_COUNT * 16;
+		}
+	}
+	dispatch_port_select(seq, off >> 4, t);
+
 	uint8_t *buf = (uint8_t *)malloc(e->data_length + 1);
 	if(!buf) return;
 	buf[0] = 0xF0;
@@ -620,12 +740,17 @@ static void dispatch_sysex_event(SS_Sequencer *seq, const SS_MIDIFile *midi,
 	free(buf);
 }
 
+/** Dispatch a SysEx event via the sink, on its track's current port. */
+static void dispatch_sysex_event(SS_Sequencer *seq, const SS_MIDIFile *midi,
+                                 const SS_MIDIMessage *e, double t) {
+	int port = track_current_port(current_song(seq), e->track_index);
+	dispatch_sysex_at_offset(seq, e, port_offset(midi, port), t);
+}
+
 /* ── Process a single MIDI event ─────────────────────────────────────────── */
 
 static void process_event(SS_Sequencer *seq, SS_MIDIFile *midi,
                           SS_MIDIMessage *e, int track_index) {
-	(void)track_index;
-
 	uint8_t sb = e->status_byte;
 	double t = seq->current_time + seq->base_time;
 
@@ -650,9 +775,16 @@ static void process_event(SS_Sequencer *seq, SS_MIDIFile *midi,
 			}
 			break;
 
-		case SS_META_MIDI_PORT:
-			/* ignore — port mapping is static */
+		case SS_META_MIDI_PORT: {
+			/* Tracks without notes switch too: MuseScore puts the
+			 * channel setups for other ports on them. */
+			SS_SequencerSong *song = current_song(seq);
+			if(song && song->track_ports && e->data_length > 0 &&
+			   track_index >= 0 && (size_t)track_index < song->midi->track_count)
+				song->track_ports[track_index] =
+					(int)e->data[0] % SS_MIDI_PORT_COUNT;
 			break;
+		}
 
 		default:
 			break;
@@ -762,6 +894,12 @@ static void loop_rewind_to_tick(SS_Sequencer *seq, size_t target_tick,
 	if(!song) return;
 	SS_MIDIFile *midi = song->midi;
 
+	/* Put the tracks back on the ports they have at the loop start: the
+	 * soft jump skips the seek, so replay the port events up to it here. */
+	if(song->track_ports)
+		for(size_t ti = 0; ti < midi->track_count; ti++)
+			song->track_ports[ti] = midi->tracks[ti].port;
+
 	/* Recompute tempo so the loop iteration starts at the right speed
 	 * even when the loop body has no tempo meta at its head. */
 	size_t event_index = 0;
@@ -772,6 +910,10 @@ static void loop_rewind_to_tick(SS_Sequencer *seq, size_t target_tick,
 			event_index = ei;
 			break;
 		}
+		if(e->status_byte == SS_META_MIDI_PORT && e->data_length > 0 &&
+		   song->track_ports && e->track_index < midi->track_count)
+			song->track_ports[e->track_index] =
+				(int)e->data[0] % SS_MIDI_PORT_COUNT;
 		if(e->status_byte == SS_META_SET_TEMPO && e->data_length >= 3) {
 			if(midi->time_division > 0) {
 				uint32_t us = ((uint32_t)e->data[0] << 16) |

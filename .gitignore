@@ -1,5 +1,6 @@
 .DS_Store
 xcuserdata
+.qwen/
 /build
 /build.*
 /spessasynth_core/build

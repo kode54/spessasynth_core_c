@@ -53,7 +53,8 @@ void SPESSASYNTH_EXPORTS ss_midi_message_free_data(SS_MIDIMessage *msg);
 
 typedef struct {
 	char name[256];
-	int port; /* -1 if not set */
+	int port; /* starting port (first MIDI Port event), -1 if not set;
+	           * later port events switch it during playback */
 	uint8_t channels_used; /* bitmask for channels 0-7; extended as needed */
 	uint32_t channels_used_hi; /* channels 8-15 */
 	SS_MIDIMessage *events;
@@ -131,6 +132,11 @@ typedef struct {
 
 	int *port_channel_offset_map;
 	size_t port_channel_offset_map_count;
+	/* Ports that play notes: only these have channels. A voice message or
+	 * part SysEx on any other port is dropped; global SysEx still applies.
+	 * When no track with notes declares a port, every named port shares the
+	 * first 16 channels and is marked here. */
+	bool note_ports[SS_MIDI_PORT_COUNT];
 
 	/* RMID fields */
 	int bank_offset;
