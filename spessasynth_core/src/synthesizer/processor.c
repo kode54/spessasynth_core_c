@@ -166,7 +166,7 @@ SS_Processor *ss_processor_create(uint32_t sample_rate,
 
 	/* XG stereo effect blocks. The DSP type maps land with the XG DSP port;
 	 * for now each block falls back to Thru. */
-	proc->xg_reverb = ss_xg_block_new((double)sample_rate, SS_MAX_SOUND_CHUNK, false);
+	proc->xg_reverb = ss_xg_reverb_block_new((double)sample_rate, SS_MAX_SOUND_CHUNK);
 	proc->xg_chorus = ss_xg_block_new((double)sample_rate, SS_MAX_SOUND_CHUNK, false);
 	proc->xg_variation = ss_xg_block_new((double)sample_rate, SS_MAX_SOUND_CHUNK, true);
 	for(int i = 0; i < SS_XG_INSERTION_COUNT; i++)

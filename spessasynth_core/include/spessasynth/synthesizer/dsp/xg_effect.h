@@ -87,6 +87,9 @@ void ss_xg_block_set_parameter(SS_XGEffectBlock *b, int param, int value);
 SS_XGEffectProcessor *ss_xg_no_effect_create(double sr, int max_buf, float *memory, bool variation);
 SS_XGEffectProcessor *ss_xg_thru_create(double sr, int max_buf, float *memory, bool variation);
 
+/* The XG reverb block (17 S-YXG50 reverb types). */
+SS_XGEffectBlock *ss_xg_reverb_block_new(double sample_rate, int max_buffer_size);
+
 #ifdef __cplusplus
 }
 #endif
