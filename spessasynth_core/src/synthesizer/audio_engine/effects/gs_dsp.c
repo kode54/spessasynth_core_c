@@ -55,8 +55,11 @@ static double prewarp(double freq, double sr) {
 	return tan(M_PI * fmin(freq, sr * 0.49) / sr);
 }
 void ss_gs_fo_highpass(SS_GSFirstOrder *f, double freq) {
+	ss_gs_fo_highpass_gain(f, freq, 1.0);
+}
+void ss_gs_fo_highpass_gain(SS_GSFirstOrder *f, double freq, double gain) {
 	const double t = prewarp(freq, f->sr);
-	const double b = 1.0 / (1 + t);
+	const double b = gain / (1 + t);
 	ss_gs_fo_set(f, b, -b, (1 - t) / (1 + t));
 }
 void ss_gs_fo_lowpass(SS_GSFirstOrder *f, double freq, double gain) {

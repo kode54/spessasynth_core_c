@@ -6,6 +6,8 @@
  */
 
 #include "insertion_internal.h"
+#include "../gs_dsp.h"
+#include "efx_dsp.h"
 
 /* ═══════════════════════════════════════════════════════════════════════════
  * 6.  AutoWah (0x0121)
@@ -205,11 +207,124 @@ void ss_auto_wah_init(SS_AutoWahFX *e, uint32_t type, uint32_t sample_rate, bool
 	aw_reset_impl(e);
 }
 
+/* ── Standalone Auto Wah: the Sound Canvas VA model ──────────────────────── */
+/* L+R -> wah -> EQ -> pan. Parameters: 1 filter type (LPF/BPF), 2 sens,
+ * 3 manual, 4 peak, 5 rate (Rate1), 6 depth, 7 polarity, 17 low gain,
+ * 18 high gain, 19 pan, 20 level. Control source 1 moves the manual, source 2
+ * the rate. Port of upstream effects/gs/implementation/dsp/effects/auto_wah.ts.
+ * The legacy body above stays for PhAutoWah, which embeds it. */
+
+#define AW_LOW_200 224.5
+#define AW_HIGH_4K 3969.0
+
+typedef struct {
+	SS_InsertionProcessor base;
+	double sample_rate;
+	uint8_t parameters[20];
+	int8_t control[2];
+	SS_EFXMonoMix mix;
+	SS_EFXWah wah;
+	SS_GSFirstOrder lowS, highS;
+	SS_EFXMonoPan pan;
+} SS_GSAutoWahFX;
+
+static const uint8_t AW_DEFAULTS[20] = {
+	0x01, 0x00, 0x44, 0x3e, 0x28, 0x48, 0x01, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x40, 0x40, 0x60
+};
+
+static int aw_controlled(const SS_GSAutoWahFX *e, int source, int parameter) {
+	int v = (int)e->parameters[parameter] + (int)e->control[source];
+	if(v < 0) v = 0;
+	if(v > 127) v = 127;
+	return v;
+}
+
+static void aw_update(SS_GSAutoWahFX *e) {
+	const uint8_t *p = e->parameters;
+	ss_efx_wah_set_filter_type(&e->wah, p[0] == 1);
+	ss_efx_wah_set_peak(&e->wah, p[3]);
+	ss_efx_wah_set_sensitivity(&e->wah, ss_efx_level_gain(p[1]));
+	ss_efx_wah_set_manual(&e->wah, ss_efx_level_gain(aw_controlled(e, 0, 2)));
+	ss_efx_wah_set_rate(&e->wah, ss_efx_rate1(aw_controlled(e, 1, 4)));
+	ss_efx_wah_set_depth(&e->wah, ss_efx_modulation_depth(p[5]) / 16.0);
+	ss_efx_wah_set_polarity(&e->wah, p[6] == 1);
+	ss_gs_fo_low_shelf(&e->lowS, AW_LOW_200, ss_efx_shelf_gain(p[16]));
+	ss_gs_fo_high_shelf(&e->highS, AW_HIGH_4K, ss_efx_shelf_gain(p[17]));
+	/* The pan stage has a gain of 4. */
+	ss_efx_mono_pan_set(&e->pan, p[18], ss_efx_level_gain(p[19]) * 4 * SS_EFX_STAGE_OUTPUT);
+}
+
+static void aw_clear(SS_GSAutoWahFX *e) {
+	ss_efx_mono_mix_clear(&e->mix);
+	ss_efx_wah_clear(&e->wah);
+	ss_gs_fo_clear(&e->lowS); ss_gs_fo_clear(&e->highS);
+	ss_efx_mono_pan_clear(&e->pan);
+}
+
+static void aw_process(SS_InsertionProcessor *self,
+                       const float *iL, const float *iR,
+                       float *oL, float *oR,
+                       float *oRev, float *oCho, float *oDel,
+                       int start, int n) {
+	SS_GSAutoWahFX *e = (SS_GSAutoWahFX *)self;
+	const double rev = self->send_level_to_reverb;
+	const double cho = self->send_level_to_chorus;
+	const double del = self->send_level_to_delay;
+	for(int i = 0; i < n; i++) {
+		const double x = ss_efx_mono_mix_process(&e->mix, iL[i], iR[i]) * SS_EFX_MONO_INPUT;
+		const double w = ss_efx_wah_process(&e->wah, x);
+		const double s = ss_gs_fo_process(&e->highS, ss_gs_fo_process(&e->lowS, (float)w));
+		ss_efx_mono_pan_process(&e->pan, s);
+		const double ol = e->pan.left, or = e->pan.right;
+		oL[start + i] = (float)((double)oL[start + i] + ol);
+		oR[start + i] = (float)((double)oR[start + i] + or);
+		const double mono = (ol + or) * 0.5;
+		if(oRev) oRev[i] = (float)((double)oRev[i] + mono * rev);
+		if(oCho) oCho[i] = (float)((double)oCho[i] + mono * cho);
+		if(oDel) oDel[i] = (float)((double)oDel[i] + mono * del);
+	}
+}
+
+static void aw_set_param(SS_InsertionProcessor *self, int p, int v) {
+	SS_GSAutoWahFX *e = (SS_GSAutoWahFX *)self;
+	const int idx = p - 0x03;
+	if(idx < 0 || idx >= 20 || v < 0 || v > 127) return;
+	if((idx == 0 || idx == 6) && v > 1) return;
+	e->parameters[idx] = (uint8_t)v;
+	aw_update(e);
+}
+
+static void aw_reset(SS_InsertionProcessor *self) {
+	SS_GSAutoWahFX *e = (SS_GSAutoWahFX *)self;
+	memcpy(e->parameters, AW_DEFAULTS, sizeof(AW_DEFAULTS));
+	aw_clear(e);
+	aw_update(e);
+}
+
+static void gaw_free(SS_InsertionProcessor *self) {
+	SS_GSAutoWahFX *e = (SS_GSAutoWahFX *)self;
+	ss_efx_mono_mix_free(&e->mix);
+	ss_efx_mono_pan_free(&e->pan);
+	free(e);
+}
+
 SS_InsertionProcessor *ss_insertion_auto_wah_create(uint32_t type, uint32_t sample_rate,
                                                     uint32_t max_buf_size) {
 	(void)max_buf_size;
-	SS_AutoWahFX *e = (SS_AutoWahFX *)calloc(1, sizeof(SS_AutoWahFX));
+	SS_GSAutoWahFX *e = (SS_GSAutoWahFX *)calloc(1, sizeof(*e));
 	if(!e) return NULL;
-	ss_auto_wah_init(e, type, sample_rate, true);
+	e->base.type = type;
+	e->base.process = aw_process;
+	e->base.set_parameter = aw_set_param;
+	e->base.reset = aw_reset;
+	e->base.free = gaw_free;
+	e->sample_rate = (double)sample_rate;
+	const double sr = (double)sample_rate;
+	ss_efx_mono_mix_init(&e->mix, sr);
+	ss_efx_wah_init(&e->wah, sr);
+	ss_gs_fo_init(&e->lowS, sr); ss_gs_fo_init(&e->highS, sr);
+	ss_efx_mono_pan_init(&e->pan, sr);
+	aw_reset(&e->base);
 	return &e->base;
 }

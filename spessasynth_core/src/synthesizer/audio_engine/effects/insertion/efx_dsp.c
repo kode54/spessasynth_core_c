@@ -277,3 +277,212 @@ void ss_efx_phaser_clear(SS_EFXPhaser *p) {
 	memset(p->history, 0, (size_t)(SS_EFX_PHASER_CHANNELS * p->history_length) * sizeof(double));
 	for(int c = 0; c < SS_EFX_PHASER_CHANNELS; c++) ss_gs_fo_clear(&p->dc[c]);
 }
+
+/* ── Pan table ───────────────────────────────────────────────────────────── */
+
+static const uint8_t PAN_TABLE[128] = {
+	0x7f, 0x7f, 0x7e, 0x7e, 0x7d, 0x7d, 0x7d, 0x7c, 0x7c, 0x7b, 0x7b, 0x7b,
+	0x7a, 0x7a, 0x79, 0x79, 0x78, 0x78, 0x77, 0x77, 0x77, 0x76, 0x76, 0x75,
+	0x75, 0x74, 0x74, 0x73, 0x73, 0x72, 0x72, 0x71, 0x71, 0x70, 0x70, 0x6f,
+	0x6f, 0x6e, 0x6e, 0x6d, 0x6d, 0x6c, 0x6c, 0x6b, 0x6a, 0x6a, 0x69, 0x69,
+	0x68, 0x67, 0x67, 0x66, 0x66, 0x65, 0x64, 0x64, 0x63, 0x62, 0x62, 0x61,
+	0x60, 0x60, 0x5f, 0x5e, 0x5e, 0x5d, 0x5c, 0x5b, 0x5b, 0x5a, 0x59, 0x58,
+	0x58, 0x57, 0x56, 0x55, 0x54, 0x53, 0x53, 0x52, 0x51, 0x50, 0x4f, 0x4e,
+	0x4d, 0x4c, 0x4b, 0x4a, 0x49, 0x48, 0x47, 0x46, 0x45, 0x44, 0x42, 0x41,
+	0x40, 0x3f, 0x3e, 0x3c, 0x3b, 0x3a, 0x38, 0x37, 0x35, 0x34, 0x32, 0x31,
+	0x2f, 0x2d, 0x2c, 0x2a, 0x28, 0x26, 0x24, 0x22, 0x20, 0x1e, 0x1b, 0x19,
+	0x16, 0x14, 0x11, 0x0e, 0x0b, 0x07, 0x04, 0x00
+};
+double ss_efx_pan_left(int pan) {
+	if(pan < 0) pan = 0; if(pan > 127) pan = 127;
+	return (double)PAN_TABLE[pan] / 128.0;
+}
+double ss_efx_pan_right(int pan) {
+	if(pan < 0) pan = 0; if(pan > 127) pan = 127;
+	return (double)PAN_TABLE[127 - pan] / 128.0;
+}
+
+/* ── Output lag (whole 32 kHz samples, Thiran allpass for the fraction) ──── */
+
+void ss_efx_lag_init(SS_EFXOutputLag *l, double sr, int samples) {
+	const double delay = (samples * sr) / SS_GS_HARDWARE_RATE;
+	l->whole = (int)round(delay);
+	l->a = NULL; l->inputs = NULL; l->outputs = NULL; l->order = 0;
+	if(fabs(delay - l->whole) < 1e-9) {
+		l->use_line = true;
+		ss_gs_delay_init(&l->line, l->whole);
+	} else {
+		l->use_line = false;
+		const int order = (int)floor(delay) + 1;
+		l->order = order;
+		l->a = (double *)calloc(order, sizeof(double));
+		l->inputs = (double *)calloc(order + 1, sizeof(double));
+		l->outputs = (double *)calloc(order, sizeof(double));
+		double binomial = 1;
+		for(int k = 1; k <= order; k++) {
+			binomial = (binomial * (order - k + 1)) / k;
+			double p = 1;
+			for(int n = 0; n <= order; n++)
+				p *= (delay - order + n) / (delay - order + k + n);
+			l->a[k - 1] = (k % 2 == 0 ? 1 : -1) * binomial * p;
+		}
+	}
+}
+void ss_efx_lag_free(SS_EFXOutputLag *l) {
+	if(l->use_line) ss_gs_delay_free(&l->line);
+	free(l->a); free(l->inputs); free(l->outputs);
+	l->a = l->inputs = l->outputs = NULL;
+}
+double ss_efx_lag_process(SS_EFXOutputLag *l, double x) {
+	if(l->use_line) {
+		ss_gs_delay_write(&l->line, (float)x);
+		return ss_gs_delay_read(&l->line, l->whole);
+	}
+	const int order = l->order;
+	for(int k = order; k > 0; k--) l->inputs[k] = l->inputs[k - 1];
+	l->inputs[0] = x;
+	double y = l->inputs[order];
+	for(int k = 1; k <= order; k++)
+		y += l->a[k - 1] * (l->inputs[order - k] - l->outputs[k - 1]);
+	if(fabs(y) < FLUSH) y = 0;
+	for(int k = order - 1; k > 0; k--) l->outputs[k] = l->outputs[k - 1];
+	l->outputs[0] = y;
+	return y;
+}
+void ss_efx_lag_clear(SS_EFXOutputLag *l) {
+	if(l->use_line) ss_gs_delay_clear(&l->line);
+	if(l->inputs) memset(l->inputs, 0, (size_t)(l->order + 1) * sizeof(double));
+	if(l->outputs) memset(l->outputs, 0, (size_t)l->order * sizeof(double));
+}
+
+/* ── Mono mix / pan ──────────────────────────────────────────────────────── */
+
+void ss_efx_mono_mix_init(SS_EFXMonoMix *m, double sr) {
+	ss_efx_lag_init(&m->left, sr, 1);
+	m->skewed_left = 0; m->skewed_right = 0;
+}
+void ss_efx_mono_mix_free(SS_EFXMonoMix *m) { ss_efx_lag_free(&m->left); }
+double ss_efx_mono_mix_process(SS_EFXMonoMix *m, double left, double right) {
+	const double delayed = ss_efx_lag_process(&m->left, left);
+	m->skewed_left = delayed;
+	m->skewed_right = right;
+	return 0.5 * (delayed + right);
+}
+void ss_efx_mono_mix_clear(SS_EFXMonoMix *m) { ss_efx_lag_clear(&m->left); }
+
+void ss_efx_mono_pan_init(SS_EFXMonoPan *p, double sr) {
+	ss_efx_lag_init(&p->lag, sr, 1);
+	p->left = 0; p->right = 0; p->gain_l = 0; p->gain_r = 0;
+}
+void ss_efx_mono_pan_free(SS_EFXMonoPan *p) { ss_efx_lag_free(&p->lag); }
+void ss_efx_mono_pan_set(SS_EFXMonoPan *p, int pan, double gain) {
+	p->gain_l = ss_efx_pan_left(pan) * gain;
+	p->gain_r = ss_efx_pan_right(pan) * gain;
+}
+void ss_efx_mono_pan_process(SS_EFXMonoPan *p, double x) {
+	p->left = x * p->gain_l;
+	p->right = ss_efx_lag_process(&p->lag, x * p->gain_r);
+}
+void ss_efx_mono_pan_clear(SS_EFXMonoPan *p) { ss_efx_lag_clear(&p->lag); }
+
+/* ── Wah ─────────────────────────────────────────────────────────────────── */
+
+#define WAH_ATTACK 1.03662109375
+#define WAH_ATTACK_SEED 0.0000002384185791015625 /* 2^-22 */
+#define WAH_RELEASE (1.0 - 1.0 / 2048.0)
+#define WAH_SMOOTHER (255.0 / 256.0)
+
+static double wah_side_chain_hz(void) {
+	return (SS_GS_HARDWARE_RATE / M_PI) * atan((1 - 53.0 / 128) / (1 + 53.0 / 128));
+}
+static double wah_side_chain_gain(void) {
+	return (2.0 * 91) / 128 / (1 + 53.0 / 128);
+}
+
+void ss_efx_wah_init(SS_EFXWah *w, double sr) {
+	ss_efx_biquad_init(&w->filter, sr);
+	ss_gs_lfo_init(&w->lfo, sr);
+	ss_gs_fo_init(&w->side1, sr);
+	ss_gs_fo_highpass_gain(&w->side1, wah_side_chain_hz(), wah_side_chain_gain());
+	ss_gs_fo_init(&w->side2, sr);
+	ss_gs_fo_highpass_gain(&w->side2, wah_side_chain_hz(), wah_side_chain_gain());
+	w->scale = SS_GS_HARDWARE_RATE / sr;
+	w->attack = pow(WAH_ATTACK, w->scale);
+	w->attack_seed = (WAH_ATTACK_SEED * (w->attack - 1)) / (WAH_ATTACK - 1);
+	w->release = pow(WAH_RELEASE, w->scale);
+	w->smoothing = 1 - pow(WAH_SMOOTHER, w->scale);
+	w->band_pass = false; w->up = true; w->envelope_on = true;
+	w->peak = 0; w->peak_value = 0; w->manual = 0; w->sensitivity = 0; w->depth = 0;
+	w->envelope = 0; w->coefficient = 0; w->last_coefficient = -1; w->last_damping = -1;
+}
+static void wah_update_peak(SS_EFXWah *w) {
+	w->peak = w->band_pass ? 4.0 * pow(40.0, -w->peak_value / 127.0)
+	                       : pow(25.0, -w->peak_value / 127.0);
+	w->last_coefficient = -1;
+}
+void ss_efx_wah_set_filter_type(SS_EFXWah *w, bool bp) { w->band_pass = bp; wah_update_peak(w); }
+void ss_efx_wah_set_peak(SS_EFXWah *w, int value) { w->peak_value = value; wah_update_peak(w); }
+void ss_efx_wah_set_manual(SS_EFXWah *w, double m) { w->manual = m; }
+void ss_efx_wah_set_sensitivity(SS_EFXWah *w, double s) { w->sensitivity = 4 * s; }
+void ss_efx_wah_set_rate(SS_EFXWah *w, double hz) { ss_gs_lfo_set_rate(&w->lfo, hz); }
+void ss_efx_wah_set_depth(SS_EFXWah *w, double d) { w->depth = d; }
+void ss_efx_wah_set_polarity(SS_EFXWah *w, bool up) { w->up = up; }
+void ss_efx_wah_set_envelope(SS_EFXWah *w, bool on) { w->envelope_on = on; }
+
+static void wah_design(SS_EFXWah *w, double f, double s1) {
+	w->last_coefficient = f;
+	w->last_damping = s1;
+	const double sr = w->filter.sr;
+	const double fd = f * s1 * (w->band_pass ? 1 : w->peak);
+	const double s2 = 4 - 2 * fd - f * f;
+	const double w32 = f / sqrt(s2);
+	if(w->band_pass) {
+		const double width = (2 * fd) / s2;
+		double low = sqrt(w32 * w32 + 0.25 * width * width) - 0.5 * width;
+		double high = low + width;
+		if(w->scale != 1) {
+			low = prewarp((SS_GS_HARDWARE_RATE / M_PI) * atan(low), sr);
+			high = prewarp((SS_GS_HARDWARE_RATE / M_PI) * atan(high), sr);
+		}
+		const double band = high - low;
+		ss_efx_biquad_analog(&w->filter, 0, (127.0 / 64) * band, 0, 1, band, low * high);
+	} else {
+		const double l = w->scale == 1 ? 1
+			: w32 / prewarp((SS_GS_HARDWARE_RATE / M_PI) * atan(w32), sr);
+		const double n = (127.0 / 128) * 0.5 * f * f;
+		ss_efx_biquad_analog(&w->filter, 0, n * l, n, s2 * l * l, 2 * fd * l, f * f);
+	}
+}
+
+double ss_efx_wah_process(SS_EFXWah *w, double x) {
+	double y = 0;
+	if(w->envelope_on) {
+		const double v = fabs(ss_gs_fo_process(&w->side2,
+			ss_gs_fo_process(&w->side1, (float)x)) * (127.0 / 32) * w->sensitivity);
+		double e = w->envelope;
+		e = v >= 0.1 * e ? e * w->attack + w->attack_seed : e * w->release;
+		if(e > 1) e = 1;
+		w->envelope = e;
+		y = e < 0.1 ? 4.9609375 * e : 0.5555419921875 * e + 0.4444580078125;
+	}
+	const double swing = w->depth * fabs(ss_gs_lfo_process(&w->lfo)) + y;
+	double cw = w->up ? w->manual - 0.1 + (127.0 / 128) * swing
+	                  : w->manual + 0.1 - swing;
+	if(cw < 0) cw = 0; if(cw > 1) cw = 1;
+	const double target = M_PI * ((127.0 / 128) * cw < 0.5
+		? (3 * cw) / 32 + 1.0 / 64
+		: (3 * cw) / 8 - 1.0 / 8);
+	w->coefficient += w->smoothing * (target - w->coefficient);
+	const double f = w->coefficient;
+	double s1 = w->band_pass ? w->peak * fmax(0.1, fmin(0.4, f)) : 1;
+	s1 = fmin(s1, fmin(1.95, 2 - f));
+	if(f != w->last_coefficient || s1 != w->last_damping)
+		wah_design(w, f, s1);
+	return ss_efx_biquad_process(&w->filter, x);
+}
+void ss_efx_wah_clear(SS_EFXWah *w) {
+	ss_efx_biquad_clear(&w->filter);
+	ss_gs_lfo_clear(&w->lfo);
+	ss_gs_fo_clear(&w->side1); ss_gs_fo_clear(&w->side2);
+	w->envelope = 0; w->coefficient = 0; w->last_coefficient = -1;
+}

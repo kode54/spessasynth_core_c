@@ -35,6 +35,7 @@ void ss_gs_fo_init(SS_GSFirstOrder *f, double sr);
 void ss_gs_fo_set(SS_GSFirstOrder *f, double b0, double b1, double a1);
 void ss_gs_fo_off(SS_GSFirstOrder *f);
 void ss_gs_fo_highpass(SS_GSFirstOrder *f, double freq);
+void ss_gs_fo_highpass_gain(SS_GSFirstOrder *f, double freq, double gain);
 void ss_gs_fo_lowpass(SS_GSFirstOrder *f, double freq, double gain);
 void ss_gs_fo_damp_pole(SS_GSFirstOrder *f, double pole);
 /* H(s) = gain (s + scale) / (s + gain*scale), bilinear at the host rate. */

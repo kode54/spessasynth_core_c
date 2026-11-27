@@ -16,6 +16,49 @@
 
 /* The shared output stage: three 127/128 gains. */
 #define SS_EFX_STAGE_GAIN ((127.0 / 128.0) * (127.0 / 128.0) * (127.0 / 128.0))
+#define SS_EFX_STAGE_INPUT (127.0 / 256.0)
+#define SS_EFX_STAGE_OUTPUT (SS_EFX_STAGE_GAIN / SS_EFX_STAGE_INPUT)
+#define SS_EFX_MONO_INPUT (SS_EFX_STAGE_INPUT * 127.0 / 128.0)
+
+double ss_efx_pan_left(int pan);   /* PAN_TABLE[pan] / 128 */
+double ss_efx_pan_right(int pan);  /* PAN_TABLE[127 - pan] / 128 */
+
+/* A fixed delay of whole 32 kHz samples; a Thiran allpass gives the fraction
+ * at rates that are not a multiple of 32 kHz. */
+typedef struct {
+	SS_GSDelay line;
+	bool use_line;
+	int whole, order;
+	double *a, *inputs, *outputs;
+} SS_EFXOutputLag;
+
+void ss_efx_lag_init(SS_EFXOutputLag *l, double sr, int samples);
+void ss_efx_lag_free(SS_EFXOutputLag *l);
+double ss_efx_lag_process(SS_EFXOutputLag *l, double x);
+void ss_efx_lag_clear(SS_EFXOutputLag *l);
+
+/* The mono input: 0.5 L + 0.5 R, the left one 32 kHz sample late. */
+typedef struct {
+	SS_EFXOutputLag left;
+	double skewed_left, skewed_right;
+} SS_EFXMonoMix;
+
+void ss_efx_mono_mix_init(SS_EFXMonoMix *m, double sr);
+void ss_efx_mono_mix_free(SS_EFXMonoMix *m);
+double ss_efx_mono_mix_process(SS_EFXMonoMix *m, double left, double right);
+void ss_efx_mono_mix_clear(SS_EFXMonoMix *m);
+
+/* The panned mono output: the right one 32 kHz sample after the left. */
+typedef struct {
+	SS_EFXOutputLag lag;
+	double left, right, gain_l, gain_r;
+} SS_EFXMonoPan;
+
+void ss_efx_mono_pan_init(SS_EFXMonoPan *p, double sr);
+void ss_efx_mono_pan_free(SS_EFXMonoPan *p);
+void ss_efx_mono_pan_set(SS_EFXMonoPan *p, int pan, double gain);
+void ss_efx_mono_pan_process(SS_EFXMonoPan *p, double x);
+void ss_efx_mono_pan_clear(SS_EFXMonoPan *p);
 
 /* A second order section, bilinear, transposed direct form II. */
 typedef struct {
@@ -103,5 +146,29 @@ void ss_efx_tremolo_set_rate(SS_EFXTremolo *t, double hz);
 void ss_efx_tremolo_set_depth(SS_EFXTremolo *t, double depth);
 void ss_efx_tremolo_process(SS_EFXTremolo *t);
 void ss_efx_tremolo_clear(SS_EFXTremolo *t);
+
+/* The wah: a resonant low/band pass whose cutoff follows the Manual, a
+ * triangle LFO and an envelope follower on the input. */
+typedef struct {
+	SS_EFXBiquad filter;
+	SS_GSLfo lfo;
+	SS_GSFirstOrder side1, side2;
+	double scale, attack, attack_seed, release, smoothing;
+	bool band_pass, up, envelope_on;
+	double peak, peak_value, manual, sensitivity, depth;
+	double envelope, coefficient, last_coefficient, last_damping;
+} SS_EFXWah;
+
+void ss_efx_wah_init(SS_EFXWah *w, double sr);
+void ss_efx_wah_set_filter_type(SS_EFXWah *w, bool band_pass);
+void ss_efx_wah_set_peak(SS_EFXWah *w, int value);
+void ss_efx_wah_set_manual(SS_EFXWah *w, double manual);
+void ss_efx_wah_set_sensitivity(SS_EFXWah *w, double sens);
+void ss_efx_wah_set_rate(SS_EFXWah *w, double hz);
+void ss_efx_wah_set_depth(SS_EFXWah *w, double depth);
+void ss_efx_wah_set_polarity(SS_EFXWah *w, bool up);
+void ss_efx_wah_set_envelope(SS_EFXWah *w, bool on);
+double ss_efx_wah_process(SS_EFXWah *w, double x);
+void ss_efx_wah_clear(SS_EFXWah *w);
 
 #endif /* SS_EFX_DSP_H */
