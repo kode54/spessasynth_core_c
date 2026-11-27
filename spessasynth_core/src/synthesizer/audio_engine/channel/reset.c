@@ -146,6 +146,27 @@ void ss_channel_reset_drum_params(SS_MIDIChannel *ch) {
 	}
 }
 
+/* Upstream DEFAULT_USER_DATA: each key binds to itself in the SC-88 map
+ * (source drum set 2, program 0). */
+void ss_user_drum_set_reset(SS_UserDrumSet *s) {
+	for(int k = 0; k < 128; k++) {
+		SS_UserDrumKey *key = &s->keys[k];
+		key->source_drum_set = 2;
+		key->program = 0;
+		key->source_note = (uint8_t)k;
+		key->pitch_coarse = 0;
+		key->pitch_fine = 0;
+		key->level = 120;
+		key->assign_group = 0;
+		key->pan = 64;
+		key->reverb_send = (k == 35 || k == 36) ? 0 : 127;
+		key->chorus_send = 0;
+		key->variation_send = 0;
+		key->rx_note_on = true;
+		key->rx_note_off = false;
+	}
+}
+
 static void reset_portamento(SS_MIDIChannel *ch) {
 	if(ch->locked_controllers[SS_MIDCON_PORTAMENTO_CONTROL]) return;
 
@@ -201,6 +222,7 @@ void ss_channel_reset_internal(SS_MIDIChannel *ch) {
 	ch->last_mono_note = -1;
 	ch->last_mono_velocity = 0;
 
+	ch->user_drum_set = -1;
 	ss_channel_reset_drum_params(ch);
 	ss_channel_reset_parameters_to_defaults(ch);
 

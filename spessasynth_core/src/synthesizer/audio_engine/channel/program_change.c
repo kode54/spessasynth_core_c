@@ -42,6 +42,7 @@ void ss_channel_program_change(SS_MIDIChannel *ch, int program) {
 	/* Look up preset in the soundbank(s) via processor */
 	struct SS_Processor *proc = ch->synth;
 	if(!proc) return;
+	ch->user_drum_set = -1; /* cleared unless a user drum kit is selected below */
 	SS_BasicPreset *p = ss_processor_resolve_preset(proc, ch->channel_number,
 	                                                ch->program, ch->bank_msb, ch->bank_lsb,
 	                                                ch->drum_channel);
@@ -54,6 +55,31 @@ void ss_channel_program_change(SS_MIDIChannel *ch, int program) {
 		}
 		ss_channel_reset_drum_params(ch);
 		if(ch->synth && ch->synth->options.preload_instruments) ss_preset_precache(p);
-		return;
+	}
+
+	/* GS user drum set: commit the stored key bindings into the channel drum
+	 * params. SCVA plays nothing until this commit is sent, even if the kit
+	 * was selected before the edits. */
+	if(proc->midi_params.system == SS_SYSTEM_GS && ch->drum_channel &&
+	   (ch->program == SS_GS_USER_DRUM_1 || ch->program == SS_GS_USER_DRUM_2) &&
+	   !proc->system_params.drum_lock) {
+		ch->user_drum_set = ch->program - SS_GS_USER_DRUM_1;
+		if(!ch->preset)
+			ch->preset = ss_processor_resolve_preset(proc, ch->channel_number, 0, 0, 0, true);
+		const SS_UserDrumSet *uds = &proc->user_drum_sets[ch->user_drum_set];
+		for(int i = 0; i < 128; i++) {
+			const SS_UserDrumKey *b = &uds->keys[i];
+			SS_DrumParameters *dp = &ch->drum_params[i];
+			/* SC-55 map (source set 1) uses 100 cents, SC-88+ uses 50. */
+			dp->pitch = b->pitch_coarse * (b->source_drum_set == 1 ? 100.0 : 50.0) + b->pitch_fine;
+			dp->gain = b->level / 120.0;
+			dp->exclusive_class = b->assign_group;
+			dp->pan = b->pan;
+			dp->reverb_gain = b->reverb_send / 127.0;
+			dp->chorus_gain = b->chorus_send / 127.0;
+			dp->delay_gain = b->variation_send / 127.0;
+			dp->rx_note_on = b->rx_note_on;
+			dp->rx_note_off = b->rx_note_off;
+		}
 	}
 }

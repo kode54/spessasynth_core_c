@@ -62,6 +62,33 @@ void ss_sysex_roland(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 					return;
 				}
 
+				/* User drum set parameter (address 21 dd kk). */
+				if(a1 == 0x21) {
+					if(proc->system_params.drum_lock) return;
+					const int drum_set = a2 >> 4;
+					const int midi_note = a3;
+					const int command = a2 & 0x0f;
+					if(drum_set >= SS_USER_DRUM_SET_COUNT || midi_note > 127) return;
+					SS_UserDrumKey *key = &proc->user_drum_sets[drum_set].keys[midi_note];
+					switch(command) {
+						case 0x0: /* set name: display only */ return;
+						/* Relative to 60 here, not 64 like NRPN. */
+						case 0x1: key->pitch_coarse = (int)data - 60; return;
+						case 0x2: key->level = data; return;
+						case 0x3: key->assign_group = data; return;
+						case 0x4: key->pan = data; return;
+						case 0x5: key->reverb_send = data; return;
+						case 0x6: key->chorus_send = data; return;
+						case 0x7: key->rx_note_off = data == 1; return;
+						case 0x8: key->rx_note_on = data == 1; return;
+						case 0x9: key->variation_send = data; return;
+						case 0xa: key->source_drum_set = data; return;
+						case 0xb: key->program = data; return;
+						case 0xc: key->source_note = data; return;
+						default: return;
+					}
+				}
+
 				/* Patch parameter */
 				if(a1 == 0x40) {
 					/* System parameter */

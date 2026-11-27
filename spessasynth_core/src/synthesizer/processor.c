@@ -134,6 +134,9 @@ SS_Processor *ss_processor_create(uint32_t sample_rate,
 	/* System and MIDI parameter defaults */
 	ss_processor_init_parameters(proc);
 
+	for(int i = 0; i < SS_USER_DRUM_SET_COUNT; i++)
+		ss_user_drum_set_reset(&proc->user_drum_sets[i]);
+
 	/* MIDI volume */
 	ss_processor_set_midi_volume(proc, 1.0);
 	proc->pan_left = proc->pan_right = cos(M_PI / 4.0); /* Center */

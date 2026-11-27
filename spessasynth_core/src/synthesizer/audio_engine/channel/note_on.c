@@ -290,11 +290,28 @@ void ss_channel_note_on_ex(SS_MIDIChannel *ch, int note, int vel, double time, b
 		ss_channel_kill_note(ch, note, KILL_NOTE_RELEASE_TIME, time);
 	}
 
+	SS_Processor *proc = ch->synth;
+
+	/* GS user drum set: each key binds to a source kit/key. Resolve that
+	 * preset and play its source note, like upstream UserDrumSet. */
+	SS_BasicPreset *note_preset = ch->preset;
+	if(ch->user_drum_set >= 0 && proc) {
+		const SS_UserDrumKey *b = &proc->user_drum_sets[ch->user_drum_set].keys[note];
+		SS_BasicPreset *src = ss_processor_resolve_preset(proc, ch->channel_number,
+		                                                  b->program, 0, b->source_drum_set, true);
+		/* Protect from a missing kit (or binding to self): fall back to the
+		 * standard drum kit. */
+		if(!src)
+			src = ss_processor_resolve_preset(proc, ch->channel_number, 0, 0, 0, true);
+		if(src) {
+			note_preset = src;
+			sound_bank_note = b->source_note;
+		}
+	}
+
 	/* Get synthesis data for this (note, velocity) */
 	SS_SynthesisData *synth_data = NULL;
-	size_t sd_count = ss_preset_get_synthesis_data(ch->preset, sound_bank_note, real_vel, &synth_data);
-
-	SS_Processor *proc = ch->synth;
+	size_t sd_count = ss_preset_get_synthesis_data(note_preset, sound_bank_note, real_vel, &synth_data);
 
 	/* Voices appended below belong to this note-on; the cap enforcement
 	 * must never steal them back. */
@@ -352,7 +369,7 @@ void ss_channel_note_on_ex(SS_MIDIChannel *ch, int note, int vel, double time, b
 		if(generators[SS_GEN_VELOCITY] > -1)
 			voice_vel = generators[SS_GEN_VELOCITY];
 
-		SS_Voice *voice = ss_voice_create(proc, sr, ch->preset, &audio, note, voice_vel,
+		SS_Voice *voice = ss_voice_create(proc, sr, note_preset, &audio, note, voice_vel,
 		                                  time, target_key, sound_bank_note,
 		                                  generators,
 		                                  sd->modulators, sd->mod_count);

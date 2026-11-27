@@ -168,6 +168,37 @@ typedef struct {
 	bool rx_note_off; /* receive note off, fast-kill on off (default false) */
 } SS_DrumParameters;
 
+/* ── GS user drum sets (programs 64/65) ──────────────────────────────────── */
+
+/* One key of a user drum set: a binding to a source kit/key plus drum params.
+ * Port of upstream UserDrumSetParameter. Pitch coarse is in semitones relative
+ * to 60 (SysEx data - 60); the program-change commit converts it to cents. */
+typedef struct {
+	uint8_t source_drum_set; /* source kit bank LSB (default 2 = SC-88 map) */
+	uint8_t program; /* source kit program (default 0) */
+	uint8_t source_note; /* source key within that kit (default = this key) */
+	int pitch_coarse; /* semitones, data - 60 (default 0) */
+	int pitch_fine; /* cents (default 0) */
+	uint8_t level; /* 0-127 (default 120) */
+	uint8_t assign_group; /* exclusive class (default 0) */
+	uint8_t pan; /* 0-127 (default 64) */
+	uint8_t reverb_send; /* 0-127 */
+	uint8_t chorus_send; /* 0-127 (default 0) */
+	uint8_t variation_send; /* 0-127 (default 0) */
+	bool rx_note_on; /* default true */
+	bool rx_note_off; /* default false */
+} SS_UserDrumKey;
+
+typedef struct {
+	SS_UserDrumKey keys[128];
+} SS_UserDrumSet;
+
+#define SS_GS_USER_DRUM_1 64
+#define SS_GS_USER_DRUM_2 65
+#define SS_USER_DRUM_SET_COUNT 2
+
+void ss_user_drum_set_reset(SS_UserDrumSet *s);
+
 /* ── Voice ───────────────────────────────────────────────────────────────── */
 
 struct SS_Processor; /* forward */
@@ -511,6 +542,7 @@ typedef struct SS_MIDIChannel {
 	SS_BasicPreset *preset; /* non-owning */
 
 	SS_DrumParameters drum_params[128]; /* per-key drum parameters */
+	int user_drum_set; /* -1 = none, else 0/1 = GS user drum set index */
 
 	bool per_note_pitch; /* true when MIDI 2.0 per-note pitch wheel is active */
 	int16_t pitch_wheels[128]; /* per-note pitch wheel values (0..16383, 8192 = center) */
@@ -754,6 +786,7 @@ typedef struct SS_Processor {
 	SS_GlobalSystemParameter system_params;
 	SS_GlobalMIDIParameter midi_params;
 	SS_TuningEntry **tunings; /* [128][128] MTS tuning grid, or NULL */
+	SS_UserDrumSet user_drum_sets[SS_USER_DRUM_SET_COUNT]; /* GS user drum kits */
 	double pan_left, pan_right;
 	double volume_envelope_smoothing_factor;
 	double filter_smoothing_factor;
