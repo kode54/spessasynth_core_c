@@ -22,6 +22,22 @@ extern void ss_preset_precache(SS_BasicPreset *p);
 
 void ss_channel_program_change(SS_MIDIChannel *ch, int program) {
 	if(ch->system_params.preset_lock) return;
+	/* XG/GM2 choose drums by the bank alone; a set drum flag becomes the drum bank. */
+	if(ch->drum_channel && ch->synth && ch->synth->midi_params.system == SS_SYSTEM_XG) {
+		ch->drum_channel = false;
+		ch->bank_lsb = 0;
+		ch->bank_msb = 127;
+	}
+	/* XG: a non-drum part switched to a drum kit uses Drum Setup 2 (map 3);
+	 * a melodic voice brings it back to normal. Part 10 keeps Drum Setup 1. */
+	if(ch->synth && ch->synth->midi_params.system == SS_SYSTEM_XG &&
+	   (ch->channel_number % 16) != 9) {
+		const bool is_drum_kit = ch->bank_msb == 120 || ch->bank_msb == 127 || ch->bank_msb == 126;
+		if(ch->midi_params.drum_map == 0 && is_drum_kit)
+			ch->midi_params.drum_map = 3;
+		else if(ch->midi_params.drum_map == 3 && !is_drum_kit)
+			ch->midi_params.drum_map = 0;
+	}
 	ch->program = (uint8_t)(program & 0x7F);
 	/* Look up preset in the soundbank(s) via processor */
 	struct SS_Processor *proc = ch->synth;
