@@ -115,6 +115,15 @@ void ss_channel_note_off(SS_MIDIChannel *ch, int note, double time) {
 		if(!v->is_active || v->is_in_release) continue;
 		if(v->midi_note != note) continue;
 		if(v->note_id != note_id) continue;
+		/* Voices that ignore note off play out on their own (XG drum "Rcv
+		 * Note Off", SFe ignoreNoteOff); the sustain pedal does not hold them. */
+		if(v->modulated_generators[SS_GEN_IGNORE_NOTE_OFF] != 0) {
+			/* Start-on-release never started its sample here, so end the
+			 * silent voice instead of leaking it. */
+			if(v->sample.looping_mode == SS_LOOP_START_RELEASE)
+				v->is_active = false;
+			continue;
+		}
 		if(sustained) {
 			/* Add to sustained list */
 			if(ch->sustained_count >= ch->sustained_capacity) {

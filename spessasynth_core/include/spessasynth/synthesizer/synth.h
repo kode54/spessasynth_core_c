@@ -110,7 +110,8 @@ typedef enum {
 	SS_VOLENV_ATTACK = 1,
 	SS_VOLENV_HOLD = 2,
 	SS_VOLENV_DECAY = 3,
-	SS_VOLENV_SUSTAIN = 4
+	SS_VOLENV_DECAY2 = 4, /* SFe second decay, between decay and sustain */
+	SS_VOLENV_SUSTAIN = 5
 } SS_VolumeEnvelopeState;
 
 typedef struct {
@@ -124,12 +125,15 @@ typedef struct {
 	uint64_t release_start_time_samples;
 	uint64_t attack_duration;
 	uint64_t decay_duration;
+	uint64_t decay2_duration;
 	uint64_t release_duration;
 	double sustain_cb;
+	double sustain2_cb; /* SFe: level the second decay ends on (= sustain_cb without decay2) */
 	uint64_t delay_end;
 	uint64_t attack_end;
 	uint64_t hold_end;
 	uint64_t decay_end;
+	uint64_t decay2_end;
 	bool entered_release;
 	bool can_end_on_silent_sustain;
 } SS_VolumeEnvelope;

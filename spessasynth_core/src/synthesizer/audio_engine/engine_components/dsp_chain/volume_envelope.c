@@ -64,8 +64,6 @@ void ss_volume_envelope_recalculate(SS_Voice *v,
 
 	env->entered_release = false;
 
-	env->can_end_on_silent_sustain = mod_gens[SS_GEN_SUSTAIN_VOL_ENV] >= PERCEIVED_CB_SILENCE;
-
 	/* Start at silence */
 	env->output_gain = 0;
 
@@ -73,6 +71,14 @@ void ss_volume_envelope_recalculate(SS_Voice *v,
 	int sustain_raw = mod_gens[SS_GEN_SUSTAIN_VOL_ENV];
 	if(sustain_raw > CB_SILENCE) sustain_raw = (int)CB_SILENCE;
 	env->sustain_cb = (double)sustain_raw;
+
+	/* SFe second decay target: sustain plus sustain2VolEnv, clamped. The
+	 * silent-sustain test keys off this level, not the first sustain. */
+	double sustain2 = env->sustain_cb + (double)mod_gens[SS_GEN_SUSTAIN2_VOL_ENV];
+	if(sustain2 < 0.0) sustain2 = 0.0;
+	if(sustain2 > CB_SILENCE) sustain2 = CB_SILENCE;
+	env->sustain2_cb = sustain2;
+	env->can_end_on_silent_sustain = sustain2 >= PERCEIVED_CB_SILENCE;
 
 	/* Attack duration */
 	env->attack_duration = timecents_to_samples(mod_gens[SS_GEN_ATTACK_VOL_ENV], env->sample_rate);
@@ -95,6 +101,12 @@ void ss_volume_envelope_recalculate(SS_Voice *v,
 	env->hold_end = timecents_to_samples(mod_gens[SS_GEN_HOLD_VOL_ENV] + hold_excursion, env->sample_rate) + env->attack_end;
 
 	env->decay_end = env->decay_duration + env->hold_end;
+
+	/* Decay 2 (SFe): same rate convention and key scaling as decay, ramping
+	 * from sustain to sustain2. Zero length when there is no second decay. */
+	const double decay2_fraction = fabs(env->sustain2_cb - env->sustain_cb) / CB_SILENCE;
+	env->decay2_duration = (uint64_t)(timecents_to_samples(mod_gens[SS_GEN_DECAY2_VOL_ENV] + key_num_addition, env->sample_rate) * decay2_fraction);
+	env->decay2_end = env->decay2_duration + env->decay_end;
 
 	/* If the voice has no attack or delay time, set current db to peak */
 	if(env->attack_end <= env->update_interval) {
@@ -176,8 +188,12 @@ void ss_volume_envelope_start_release(SS_Voice *v,
 				release_start_cb = (1.0 - ((double)(env->decay_end - env->release_start_time_samples) / (double)env->decay_duration)) * sustain_cb;
 				break;
 
+			case SS_VOLENV_DECAY2:
+				release_start_cb = (1.0 - ((double)(env->decay2_end - env->release_start_time_samples) / (double)env->decay2_duration)) * (env->sustain2_cb - sustain_cb) + sustain_cb;
+				break;
+
 			case SS_VOLENV_SUSTAIN:
-				release_start_cb = sustain_cb;
+				release_start_cb = env->sustain2_cb;
 				break;
 		}
 		if(release_start_cb < 0.0)
@@ -217,7 +233,10 @@ bool ss_volume_envelope_process(SS_VolumeEnvelope *env,
 	const uint64_t hold_end = env->hold_end;
 	const uint64_t decay_end = env->decay_end;
 	const uint64_t decay_duration = env->decay_duration;
+	const uint64_t decay2_end = env->decay2_end;
+	const uint64_t decay2_duration = env->decay2_duration;
 	const double sustain_cb = env->sustain_cb;
+	const double sustain2_cb = env->sustain2_cb;
 
 	// Advance time by the entire block to calculate the last sample's gain
 	const uint64_t sample_time = (env->sample_time += sample_count);
@@ -283,8 +302,19 @@ bool ss_volume_envelope_process(SS_VolumeEnvelope *env,
 				break;
 			}
 
+			case SS_VOLENV_DECAY2: {
+				if(sample_time < decay2_end) {
+					/* Linear centibel ramp from sustain to sustain2 */
+					env->attenuation_cb = (1.0 - (double)(decay2_end - sample_time) / (double)decay2_duration) * (sustain2_cb - sustain_cb) + sustain_cb;
+					env->output_gain = gain_target * ss_centibel_attenuation_to_gain(env->attenuation_cb);
+					return true;
+				}
+				env->state++;
+				break;
+			}
+
 			case SS_VOLENV_SUSTAIN: {
-				if(env->can_end_on_silent_sustain && sustain_cb >= PERCEIVED_CB_SILENCE) {
+				if(env->can_end_on_silent_sustain && sustain2_cb >= PERCEIVED_CB_SILENCE) {
 					/* Make sure to fill with silence */
 					/* https://github.com/spessasus/spessasynth_core/issues/57 */
 					env->attenuation_cb = 0.0;
@@ -292,9 +322,9 @@ bool ss_volume_envelope_process(SS_VolumeEnvelope *env,
 					return false;
 				}
 
-				/* Sustain phase: stay at sustain */
-				env->attenuation_cb = sustain_cb;
-				env->output_gain = gain_target * ss_centibel_attenuation_to_gain(sustain_cb);
+				/* Sustain phase: stay at sustain2 */
+				env->attenuation_cb = sustain2_cb;
+				env->output_gain = gain_target * ss_centibel_attenuation_to_gain(sustain2_cb);
 				return true;
 			}
 		}
