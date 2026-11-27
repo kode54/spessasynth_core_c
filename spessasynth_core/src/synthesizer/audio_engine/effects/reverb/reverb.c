@@ -1,8 +1,15 @@
 /**
  * reverb.c
- * A complex reverb and delay filter.  Basically a port of reverb.ts.
+ * The default GS reverb, modeled on the Sound Canvas (as Sound Canvas VA
+ * runs it). Port of upstream effects/gs/implementation/reverb.ts: a mono
+ * input through a DC blocker and PRE-LPF into a pre delay, a diffuser of
+ * four Schroeder allpasses, then two independent tanks (allpass, delay,
+ * allpass, delay, a damping low pass and the time gain back to the start).
+ * The stereo image comes from the output taps alone, four per side. The
+ * two delay characters are a single feedback delay line.
  *
- * Imports Dattorro Reverb and Delay Line
+ * Delays are the 32 kHz sample counts of the Sound Canvas, rounded to whole
+ * samples at the host rate. Only whole-sample reads are used here.
  */
 
 #define _USE_MATH_DEFINES
@@ -19,436 +26,477 @@
 #include "spessasynth/synthesizer/dsp/reverb.h"
 #endif
 
+#define HARDWARE_RATE 32000.0
+#define DAMP_BRIGHT (1.0 / 8.0)
+#define DAMP_MEDIUM (2.0 / 8.0)
+#define DAMP_DARK (31.0 / 64.0)
+#define DAMPING_GAIN (-0.55)
+#define ALLPASS_GAIN 0.5
+#define LEVEL_UNITY 64.0
+#define FEEDBACK_LIMIT (380.0 / 256.0)
+#define TIME_AT_LIMIT 108.0
+#define DELAY_BASE 13
+#define DELAY_STEP 112
+#define DELAY_FEEDBACK_GAIN (-31.0 / 63.0)
+#define DC_BLOCKER_HZ 19.88
+#define FLUSH 1e-30
+#define MAX_PRE_DELAY 127
+
+/* ── Delay line (whole-sample reads) ─────────────────────────────────────── */
+
+typedef struct { float *buf; unsigned mask, pos; } GSDelay;
+
+static void gs_delay_init(GSDelay *d, unsigned maxDelay) {
+	unsigned size = 2;
+	while(size < maxDelay + 11) size *= 2;
+	d->buf = (float *)calloc(size, sizeof(float));
+	d->mask = size - 1;
+	d->pos = 0;
+}
+static void gs_delay_free(GSDelay *d) { free(d->buf); d->buf = NULL; }
+static void gs_delay_write(GSDelay *d, float x) {
+	d->pos = (d->pos + 1) & d->mask;
+	d->buf[d->pos] = x;
+}
+static float gs_delay_read(const GSDelay *d, unsigned delay) {
+	return d->buf[(d->pos - delay) & d->mask];
+}
+static void gs_delay_clear(GSDelay *d) {
+	if(d->buf) memset(d->buf, 0, (size_t)(d->mask + 1) * sizeof(float));
+}
+
+/* ── First order section (bilinear) ──────────────────────────────────────── */
+
+typedef struct { double b0, b1, a1, x1, y1, sr; } GSFO;
+
+static void gs_fo_init(GSFO *f, double sr) {
+	f->b0 = 1; f->b1 = 0; f->a1 = 0; f->x1 = 0; f->y1 = 0; f->sr = sr;
+}
+static void gs_fo_set(GSFO *f, double b0, double b1, double a1) {
+	f->b0 = b0; f->b1 = b1; f->a1 = a1;
+}
+static double gs_prewarp(double freq, double sr) {
+	return tan(M_PI * fmin(freq, sr * 0.49) / sr);
+}
+static void gs_fo_highpass(GSFO *f, double freq) {
+	const double t = gs_prewarp(freq, f->sr);
+	const double b = 1.0 / (1 + t);
+	gs_fo_set(f, b, -b, (1 - t) / (1 + t));
+}
+static void gs_fo_damp_pole(GSFO *f, double pole) {
+	const double scale = HARDWARE_RATE / f->sr;
+	const double gain = (1 - pole) / (1 + pole);
+	const double k = gain, zero = scale, p = gain * scale;
+	gs_fo_set(f, (k * (1 + zero)) / (1 + p), (k * (zero - 1)) / (1 + p), (1 - p) / (1 + p));
+}
+static void gs_fo_off(GSFO *f) { gs_fo_set(f, 1, 0, 0); }
+static float gs_fo_process(GSFO *f, float x) {
+	double y = f->b0 * x + f->b1 * f->x1 + f->a1 * f->y1;
+	if(fabs(y) < FLUSH) y = 0;
+	f->x1 = x; f->y1 = y;
+	return (float)y;
+}
+static void gs_fo_clear(GSFO *f) { f->x1 = 0; f->y1 = 0; }
+
+/* ── Send input (DC blocker + PRE-LPF) ───────────────────────────────────── */
+
+typedef struct { GSFO dc, lp; } GSSend;
+
+static void gs_send_init(GSSend *s, double sr) {
+	gs_fo_init(&s->dc, sr);
+	gs_fo_highpass(&s->dc, DC_BLOCKER_HZ);
+	gs_fo_init(&s->lp, sr);
+	gs_fo_off(&s->lp);
+}
+static void gs_send_pre_lp(GSSend *s, int value) {
+	if(value <= 0) gs_fo_off(&s->lp);
+	else gs_fo_damp_pole(&s->lp, (double)(value < 7 ? value : 7) / 8.0);
+}
+static float gs_send_process(GSSend *s, float x) {
+	return gs_fo_process(&s->lp, gs_fo_process(&s->dc, x));
+}
+static void gs_send_clear(GSSend *s) { gs_fo_clear(&s->dc); gs_fo_clear(&s->lp); }
+
+/* ── Schroeder allpass ───────────────────────────────────────────────────── */
+
+typedef struct { GSDelay line; double gain; unsigned delay; } GSAllpass;
+
+static void gs_ap_init(GSAllpass *a, unsigned maxDelay) {
+	gs_delay_init(&a->line, maxDelay);
+	a->gain = ALLPASS_GAIN;
+	a->delay = 0;
+}
+static void gs_ap_set_length(GSAllpass *a, unsigned samples) {
+	a->delay = samples - 1;
+}
+static float gs_ap_process(GSAllpass *a, float x) {
+	const float delayed = gs_delay_read(&a->line, a->delay);
+	const float w = (float)(x - a->gain * delayed);
+	gs_delay_write(&a->line, w);
+	return (float)(delayed + a->gain * w);
+}
+
+/* ── Reverb tank ─────────────────────────────────────────────────────────── */
+
+typedef struct {
+	int allpass1, delay1, allpass2, delay2;
+	double damping;
+} TankSetup;
+
+typedef struct {
+	GSAllpass ap1, ap2;
+	GSDelay d1, d2;
+	GSFO damping;
+	unsigned d1len, d2len;
+} GSTank;
+
+static unsigned to_host(int samples, double step) {
+	const long v = lround((double)samples * step);
+	return v < 1 ? 1u : (unsigned)v;
+}
+static void gs_tank_init(GSTank *t, double sr, unsigned maxAp1, unsigned maxD1,
+                         unsigned maxAp2, unsigned maxD2, double step) {
+	gs_ap_init(&t->ap1, (unsigned)ceil(maxAp1 * step));
+	gs_delay_init(&t->d1, (unsigned)ceil(maxD1 * step));
+	gs_ap_init(&t->ap2, (unsigned)ceil(maxAp2 * step));
+	gs_delay_init(&t->d2, (unsigned)ceil(maxD2 * step));
+	gs_fo_init(&t->damping, sr);
+	t->d1len = 1; t->d2len = 1;
+}
+static void gs_tank_setup(GSTank *t, const TankSetup *s, double step) {
+	gs_ap_set_length(&t->ap1, to_host(s->allpass1, step));
+	t->d1len = to_host(s->delay1, step);
+	gs_ap_set_length(&t->ap2, to_host(s->allpass2, step));
+	t->d2len = to_host(s->delay2, step);
+	gs_fo_damp_pole(&t->damping, s->damping);
+}
+static void gs_tank_process(GSTank *t, float x, double feedback) {
+	const float end = gs_delay_read(&t->d2, t->d2len - 1);
+	const float middle = gs_delay_read(&t->d1, t->d1len - 1);
+	gs_delay_write(&t->d1, gs_ap_process(&t->ap1, (float)(x + feedback * gs_fo_process(&t->damping, end))));
+	gs_delay_write(&t->d2, gs_ap_process(&t->ap2, middle));
+}
+static void gs_tank_clear(GSTank *t) {
+	gs_delay_clear(&t->ap1.line); gs_delay_clear(&t->d1);
+	gs_delay_clear(&t->ap2.line); gs_delay_clear(&t->d2);
+	gs_fo_clear(&t->damping);
+}
+static void gs_tank_free(GSTank *t) {
+	gs_delay_free(&t->ap1.line); gs_delay_free(&t->d1);
+	gs_delay_free(&t->ap2.line); gs_delay_free(&t->d2);
+}
+
+/* ── Characters (Sound Canvas VA setups) ─────────────────────────────────── */
+
+/* Line indices: diffuser 0-3, left ap1/d1/ap2/d2 = 4-7, right = 8-11. */
+enum {
+	L_D1, L_D2, L_D3, L_D4,
+	L_LA1, L_LD1, L_LA2, L_LD2,
+	L_RA1, L_RD1, L_RA2, L_RD2
+};
+
+typedef struct { int line, delay; } Tap;
+typedef struct {
+	double inputGain;
+	int diffuser[4];
+	bool diffuser4Allpass;
+	TankSetup left, right;
+	Tap outLeft[4], outRight[4];
+} ReverbCharacter;
+
+#define SMALL_DIFFUSER {323, 239, 143, 1}
+#define SMALL_LEFT {247, 827, 506, 1695, 0}
+#define SMALL_RIGHT {267, 895, 467, 1565, 0}
+#define MEDIUM_DIFFUSER {917, 378, 111, 77}
+#define MEDIUM_LEFT {666, 1914, 814, 2340, 0}
+#define MEDIUM_RIGHT {743, 2137, 782, 2249, 0}
+#define MEDIUM_TAPS_LEFT {{L_D4, 20}, {L_LD2, 585}, {L_RD1, 478}, {L_RD2, 562}}
+#define MEDIUM_TAPS_RIGHT {{L_D4, 20}, {L_LD2, 1895}, {L_RD1, 1550}, {L_RD2, 1821}}
+
+static const ReverbCharacter CHARACTERS[6] = {
+	{ /* Room 1 */ 1.0 / 8, SMALL_DIFFUSER, false,
+	  {247, 827, 506, 1695, DAMP_MEDIUM}, {267, 895, 467, 1565, DAMP_DARK},
+	  {{L_LA1, 0}, {L_LD2, 942}, {L_RD1, 150}, {L_RD2, 261}},
+	  {{L_LA1, 0}, {L_LD2, 283}, {L_RD1, 497}, {L_RD2, 869}} },
+	{ /* Room 2 */ 1.0 / 8, MEDIUM_DIFFUSER, false,
+	  {666, 1914, 814, 2340, DAMP_BRIGHT}, {743, 2137, 782, 2249, DAMP_DARK},
+	  MEDIUM_TAPS_LEFT, MEDIUM_TAPS_RIGHT },
+	{ /* Room 3 */ 1.0 / 8, MEDIUM_DIFFUSER, false,
+	  {666, 1914, 814, 2340, DAMP_DARK}, {743, 2137, 782, 2249, DAMP_DARK},
+	  MEDIUM_TAPS_LEFT, MEDIUM_TAPS_RIGHT },
+	{ /* Hall 1 */ 1.0 / 4, MEDIUM_DIFFUSER, false,
+	  {666, 1914, 814, 2340, DAMP_DARK}, {743, 2137, 782, 2249, DAMP_DARK},
+	  {{L_LD1, 1550}, {L_LD2, 1895}, {L_RD1, 534}, {L_RD2, 562}},
+	  {{L_LD1, 478}, {L_LD2, 585}, {L_RD1, 1730}, {L_RD2, 1821}} },
+	{ /* Hall 2 */ 1.0 / 8, {926, 381, 112, 1}, true,
+	  {774, 2227, 950, 2731, DAMP_DARK}, {860, 2474, 909, 1989, DAMP_DARK},
+	  {{L_LD1, 1803}, {L_LD2, 2212}, {L_RD1, 618}, {L_RD2, 384}},
+	  {{L_LD1, 556}, {L_LD2, 682}, {L_RD1, 2003}, {L_RD2, 1734}} },
+	{ /* Plate */ 1.0 / 8, SMALL_DIFFUSER, true,
+	  {247, 827, 506, 1695, DAMP_BRIGHT}, {267, 895, 467, 1565, DAMP_MEDIUM},
+	  {{L_LD1, 459}, {L_LD2, 942}, {L_RD1, 150}, {L_RD2, 261}},
+	  {{L_LD1, 138}, {L_LD2, 283}, {L_RD1, 497}, {L_RD2, 869}} }
+};
+
+#define CHARACTER_DELAY 6
+#define CHARACTER_PANNING_DELAY 7
+
+/* ── The reverb ──────────────────────────────────────────────────────────── */
+
+typedef struct {
+	unsigned char level, preLowpass, character, time, delayFeedback, preDelayTime;
+} SS_ReverbParams;
+
+struct SS_Reverb {
+	SS_ReverbParams parameters;
+	double sampleRate, step;
+	GSSend input;
+	GSDelay preDelay;
+	GSAllpass diffuser[4];
+	GSTank left, right;
+	GSDelay *lines[12];
+	GSDelay *taps[8];
+	unsigned tapDelays[8];
+	GSDelay delayLine;
+	double inputGain, timeGain, outputGain;
+	unsigned preDelaySamples;
+	bool delayCharacter, panning;
+	unsigned delaySamples, delayHalfSamples;
+	double delayFeedbackGain;
+	unsigned maxBufferSize;
+};
+
+static void reverb_clear_lines(SS_Reverb *r) {
+	gs_send_clear(&r->input);
+	gs_delay_clear(&r->preDelay);
+	for(int i = 0; i < 4; i++) gs_delay_clear(&r->diffuser[i].line);
+	gs_tank_clear(&r->left);
+	gs_tank_clear(&r->right);
+	gs_delay_clear(&r->delayLine);
+}
+
 SS_Reverb *ss_reverb_create(double sampleRate, int maxBufferSize) {
-	SS_Reverb *reverb = (SS_Reverb *)calloc(1, sizeof(*reverb));
-	if(!reverb) return NULL;
+	SS_Reverb *r = (SS_Reverb *)calloc(1, sizeof(*r));
+	if(!r) return NULL;
+	r->sampleRate = sampleRate;
+	r->step = sampleRate / HARDWARE_RATE;
+	r->maxBufferSize = (unsigned)maxBufferSize;
+	const double step = r->step;
 
-	reverb->maxBufferSize = maxBufferSize;
-	reverb->sampleRate = sampleRate;
-
-	/*SS_ReverbParams *p = &reverb->parameters;
-	p->delayFeedback = 0;
-	p->character = 0;
-	p->time = 0;
-	p->preDelayTime = 0;
-	p->level = 0;
-	p->preLowpass = 0;*/
-
-	reverb->preLPFfc = 8000.0;
-	// reverb->preLPFa = 0;
-	// reverb->preLPFz = 0;
-
-	reverb->characterTimeCoefficient = 1.0;
-	reverb->characterGainCoefficient = 1.0;
-	// reverb->characterLPFCoefficient = 0;
-
-	reverb->delayGain = 1;
-
-	// reverb->panDelayFeedback = 0;
-
-	/*reverb->delayLeftOutput = NULL;
-	reverb->delayRightOutput = NULL;
-	reverb->delayLeftInput = NULL;
-	reverb->delayPreLPF = NULL;*/
-
-	/*reverb->delayLeft = NULL;
-	reverb->delayRight = NULL;*/
-
-	reverb->delayLeftOutput = (float *)calloc(maxBufferSize, sizeof(float));
-	if(!reverb->delayLeftOutput) return NULL;
-	reverb->delayRightOutput = (float *)calloc(maxBufferSize, sizeof(float));
-	if(!reverb->delayRightOutput) goto out_of_memory;
-	reverb->delayLeftInput = (float *)calloc(maxBufferSize, sizeof(float));
-	if(!reverb->delayLeftInput) goto out_of_memory;
-	reverb->delayPreLPF = (float *)calloc(maxBufferSize, sizeof(float));
-	if(!reverb->delayPreLPF) goto out_of_memory;
-	if(!(reverb->dattorro = ss_dattorro_reverb_create(sampleRate))) goto out_of_memory;
-	if(!(reverb->delayLeft = ss_delay_line_create((unsigned)sampleRate))) goto out_of_memory;
-	if(!(reverb->delayRight = ss_delay_line_create((unsigned)sampleRate))) goto out_of_memory;
-
-	return reverb;
-
-out_of_memory:
-	ss_reverb_free(reverb);
-	return NULL;
-}
-
-void ss_reverb_clear(SS_Reverb *reverb) {
-	if(!reverb || !reverb->delayLeftOutput || !reverb->delayRightOutput || !reverb->delayLeftInput || !reverb->delayPreLPF) return;
-	memset(reverb->delayLeftOutput, 0, reverb->maxBufferSize * sizeof(float));
-	memset(reverb->delayRightOutput, 0, reverb->maxBufferSize * sizeof(float));
-	memset(reverb->delayLeftInput, 0, reverb->maxBufferSize * sizeof(float));
-	memset(reverb->delayPreLPF, 0, reverb->maxBufferSize * sizeof(float));
-	ss_dattorro_reverb_clear(reverb->dattorro);
-	ss_delay_line_clear(reverb->delayLeft);
-	ss_delay_line_clear(reverb->delayRight);
-	reverb->preLPFz = 0;
-}
-
-void ss_reverb_free(SS_Reverb *reverb) {
-	if(!reverb) return;
-
-	free(reverb->delayLeftOutput);
-	free(reverb->delayRightOutput);
-	free(reverb->delayLeftInput);
-	free(reverb->delayPreLPF);
-	ss_dattorro_reverb_free(reverb->dattorro);
-	ss_delay_line_free(reverb->delayLeft);
-	ss_delay_line_free(reverb->delayRight);
-	free(reverb);
-}
-
-static void ss_reverb_update_feedback(SS_Reverb *reverb) {
-	const SS_ReverbParams *p = &reverb->parameters;
-	const double x = (double)p->delayFeedback / 127.0;
-	const double exp = 1.0 - pow(1.0 - x, 1.9);
-	if(p->character == 6) {
-		reverb->delayLeft->feedback = exp * 0.73;
-	} else {
-		reverb->delayLeft->feedback = reverb->delayRight->feedback = 0;
-		reverb->panDelayFeedback = exp * 0.73;
-	}
-}
-
-static void ss_reverb_update_lowpass(SS_Reverb *reverb) {
-	const SS_ReverbParams *p = &reverb->parameters;
-	const double preLPF = 0.1 + (double)(7 - p->preLowpass) / 14.0 + reverb->characterLPFCoefficient;
-	reverb->dattorro->preLPF = (preLPF < 1.0) ? preLPF : 1.0;
-}
-
-static void ss_reverb_update_gain(SS_Reverb *reverb) {
-	const SS_ReverbParams *p = &reverb->parameters;
-	reverb->dattorro->gain = ((float)p->level / 345.0) * reverb->characterGainCoefficient;
-	reverb->delayGain = ((float)p->level / 127.0) * 1.5;
-}
-
-static void ss_reverb_update_time(SS_Reverb *reverb) {
-	const SS_ReverbParams *p = &reverb->parameters;
-	const double t = (double)p->time / 127.0;
-	reverb->dattorro->decay = reverb->characterTimeCoefficient * (0.05 + 0.65 * t);
-	// Delay at 127 is exactly 0.4468 seconds
-	// The minimum value (delay 0) seems to be 21 samples
-	const unsigned int calcSamples = (unsigned int)(t * reverb->sampleRate * 0.4468);
-	const unsigned int timeSamples = (calcSamples > 21) ? calcSamples : 21;
-	if(p->character == 7) {
-		// Half the delay time
-		ss_delay_line_set_time(reverb->delayLeft, (float)(timeSamples / 2));
-		ss_delay_line_set_time(reverb->delayRight, (float)(timeSamples / 2));
-	} else {
-		ss_delay_line_set_time(reverb->delayLeft, (float)timeSamples);
-	}
-}
-
-void ss_reverb_set_delay_feedback(SS_Reverb *reverb, unsigned char delayFeedback) {
-	if(!reverb) return;
-	reverb->parameters.delayFeedback = delayFeedback;
-	ss_reverb_update_feedback(reverb);
-}
-
-void ss_reverb_set_character(SS_Reverb *reverb, unsigned char character) {
-	if(!reverb) return;
-	reverb->parameters.character = character;
-	reverb->dattorro->damping = 0.005;
-	reverb->characterTimeCoefficient = 1;
-	reverb->characterGainCoefficient = 1;
-	reverb->characterLPFCoefficient = 0;
-
-	SS_DattorroReverb *dattorro = reverb->dattorro;
-	dattorro->inputDiffusion[0] = 0.75;
-	dattorro->inputDiffusion[1] = 0.625;
-	dattorro->decayDiffusion[0] = 0.7;
-	dattorro->decayDiffusion[1] = 0.5;
-	dattorro->excursionRate = 0.5;
-	dattorro->excursionDepth = 0.7;
-
-	// Tested all characters on level = 64, preset: Hall2
-	// File: gs_reverb_character_test.ts, compare spessasynth to SC-VA
-	// Tuned by me, though I'm not very good at it :-)
-	switch(character) {
-		case 0: {
-			// Room1
-			dattorro->damping = 0.85;
-			reverb->characterTimeCoefficient = 0.9;
-			reverb->characterGainCoefficient = 0.9;
-			reverb->characterLPFCoefficient = 0.2;
-			break;
-		}
-
-		case 1: {
-			// Room2
-			dattorro->damping = 0.2;
-			reverb->characterGainCoefficient = 0.7;
-			reverb->characterTimeCoefficient = 1;
-			dattorro->decayDiffusion[1] = 0.64;
-			dattorro->decayDiffusion[0] = 0.6;
-			reverb->characterLPFCoefficient = 0.2;
-			break;
-		}
-
-		case 2: {
-			// Room3
-			dattorro->damping = 0.56;
-			reverb->characterGainCoefficient = 0.75;
-			reverb->characterTimeCoefficient = 1;
-			dattorro->decayDiffusion[1] = 0.64;
-			dattorro->decayDiffusion[0] = 0.6;
-			reverb->characterLPFCoefficient = 0.1;
-			break;
-		}
-
-		case 3: {
-			// Hall1
-			dattorro->damping = 0.3;
-			reverb->characterGainCoefficient = 1.25;
-			reverb->characterTimeCoefficient = 1.3;
-			reverb->characterLPFCoefficient = 0;
-			dattorro->decayDiffusion[1] = 0.7;
-			dattorro->decayDiffusion[0] = 0.66;
-			break;
-		}
-
-		case 4: {
-			// Hall2
-			reverb->characterGainCoefficient = 1;
-			reverb->characterTimeCoefficient = 1.2;
-			reverb->characterLPFCoefficient = 0.1;
-			dattorro->damping = 0.1;
-			dattorro->decayDiffusion[1] = 0.69;
-			dattorro->decayDiffusion[0] = 0.67;
-			break;
-		}
-
-		case 5: {
-			// Plate
-			reverb->characterGainCoefficient = 0.75;
-			dattorro->damping = 0.65;
-			reverb->characterTimeCoefficient = 0.5;
-			break;
+	/* Longest line each character needs. */
+	int maxDiff[4] = {0, 0, 0, 0};
+	int maxAp1 = 0, maxD1 = 0, maxAp2 = 0, maxD2 = 0;
+	for(int c = 0; c < 6; c++) {
+		const ReverbCharacter *ch = &CHARACTERS[c];
+		for(int s = 0; s < 4; s++)
+			if(ch->diffuser[s] > maxDiff[s]) maxDiff[s] = ch->diffuser[s];
+		const TankSetup *tanks[2] = {&ch->left, &ch->right};
+		for(int t = 0; t < 2; t++) {
+			if(tanks[t]->allpass1 > maxAp1) maxAp1 = tanks[t]->allpass1;
+			if(tanks[t]->delay1 > maxD1) maxD1 = tanks[t]->delay1;
+			if(tanks[t]->allpass2 > maxAp2) maxAp2 = tanks[t]->allpass2;
+			if(tanks[t]->delay2 > maxD2) maxD2 = tanks[t]->delay2;
 		}
 	}
 
-	// Update values
-	ss_reverb_update_time(reverb);
-	ss_reverb_update_gain(reverb);
-	ss_reverb_update_lowpass(reverb);
-	ss_reverb_update_feedback(reverb);
-	ss_delay_line_clear(reverb->delayLeft);
-	ss_delay_line_clear(reverb->delayRight);
+	gs_send_init(&r->input, sampleRate);
+	gs_delay_init(&r->preDelay, (unsigned)ceil(MAX_PRE_DELAY * sampleRate / 1000.0));
+	for(int s = 0; s < 4; s++)
+		gs_ap_init(&r->diffuser[s], (unsigned)ceil(maxDiff[s] * step));
+	gs_tank_init(&r->left, sampleRate, maxAp1, maxD1, maxAp2, maxD2, step);
+	gs_tank_init(&r->right, sampleRate, maxAp1, maxD1, maxAp2, maxD2, step);
+	gs_delay_init(&r->delayLine, (unsigned)ceil((DELAY_BASE + DELAY_STEP * 127) * step));
+
+	r->lines[0] = &r->diffuser[0].line;
+	r->lines[1] = &r->diffuser[1].line;
+	r->lines[2] = &r->diffuser[2].line;
+	r->lines[3] = &r->diffuser[3].line;
+	r->lines[4] = &r->left.ap1.line;
+	r->lines[5] = &r->left.d1;
+	r->lines[6] = &r->left.ap2.line;
+	r->lines[7] = &r->left.d2;
+	r->lines[8] = &r->right.ap1.line;
+	r->lines[9] = &r->right.d1;
+	r->lines[10] = &r->right.ap2.line;
+	r->lines[11] = &r->right.d2;
+	for(int i = 0; i < 8; i++) r->taps[i] = r->lines[0];
+
+	/* reset() */
+	reverb_clear_lines(r);
+	r->outputGain = 1;
+	r->parameters.level = LEVEL_UNITY;
+	r->parameters.preLowpass = 0;
+	gs_send_pre_lp(&r->input, 0);
+	r->parameters.character = 0;
+	ss_reverb_set_character(r, 0);
+	r->parameters.time = 0;
+	ss_reverb_set_time(r, 0);
+	r->parameters.delayFeedback = 0;
+	ss_reverb_set_delay_feedback(r, 0);
+	r->parameters.preDelayTime = 0;
+	ss_reverb_set_pre_delay_time(r, 0);
+	return r;
 }
 
-void ss_reverb_set_time(SS_Reverb *reverb, unsigned char time) {
-	if(!reverb) return;
-	reverb->parameters.time = time;
-	ss_reverb_update_time(reverb);
+void ss_reverb_clear(SS_Reverb *r) {
+	if(r) reverb_clear_lines(r);
 }
 
-void ss_reverb_set_pre_delay_time(SS_Reverb *reverb, unsigned char preDelayTime) {
-	if(!reverb) return;
-	reverb->parameters.preDelayTime = preDelayTime;
-	reverb->dattorro->preDelay = (unsigned int)(((float)preDelayTime / 1000.0) * reverb->sampleRate);
+void ss_reverb_free(SS_Reverb *r) {
+	if(!r) return;
+	gs_delay_free(&r->preDelay);
+	for(int i = 0; i < 4; i++) gs_delay_free(&r->diffuser[i].line);
+	gs_tank_free(&r->left);
+	gs_tank_free(&r->right);
+	gs_delay_free(&r->delayLine);
+	free(r);
 }
 
-void ss_reverb_set_level(SS_Reverb *reverb, unsigned char level) {
-	if(!reverb) return;
-	reverb->parameters.level = level;
-	ss_reverb_update_gain(reverb);
+void ss_reverb_set_level(SS_Reverb *r, unsigned char level) {
+	if(!r) return;
+	r->parameters.level = level;
+	r->outputGain = (double)level / LEVEL_UNITY;
 }
 
-void ss_reverb_set_pre_lowpass(SS_Reverb *reverb, unsigned char preLowpass) {
-	if(!reverb) return;
-	reverb->parameters.preLowpass = preLowpass;
-	reverb->preLPFfc = 8000.0 * pow(0.63, (float)preLowpass);
-	const double decay = exp((-2.0 * M_PI * reverb->preLPFfc) / reverb->sampleRate);
-	reverb->preLPFa = 1.0 - decay;
-	ss_reverb_update_lowpass(reverb);
+void ss_reverb_set_delay_feedback(SS_Reverb *r, unsigned char delayFeedback) {
+	if(!r) return;
+	r->parameters.delayFeedback = delayFeedback;
+	r->delayFeedbackGain = DELAY_FEEDBACK_GAIN * fmin((double)delayFeedback / 64.0, FEEDBACK_LIMIT);
 }
 
-void ss_reverb_set_macro(SS_Reverb *reverb, unsigned char value) {
-	if(!reverb) return;
+void ss_reverb_set_character(SS_Reverb *r, unsigned char character) {
+	if(!r) return;
+	if(character != r->parameters.character) reverb_clear_lines(r);
+	r->parameters.character = character;
+	r->delayCharacter = (character == CHARACTER_DELAY || character == CHARACTER_PANNING_DELAY);
+	r->panning = (character == CHARACTER_PANNING_DELAY);
 
-	// SC-8850 manual page 81
-	ss_reverb_set_level(reverb, 64);
-	ss_reverb_set_pre_delay_time(reverb, 0);
-	ss_reverb_set_character(reverb, value);
+	const ReverbCharacter *c = character < 6 ? &CHARACTERS[character] : &CHARACTERS[0];
+	const double step = r->step;
+	for(int s = 0; s < 4; s++)
+		gs_ap_set_length(&r->diffuser[s], to_host(c->diffuser[s], step));
+	r->diffuser[3].gain = c->diffuser4Allpass ? ALLPASS_GAIN : 0.0;
+	gs_tank_setup(&r->left, &c->left, step);
+	gs_tank_setup(&r->right, &c->right, step);
+	for(int i = 0; i < 8; i++) {
+		const Tap *t = i < 4 ? &c->outLeft[i] : &c->outRight[i - 4];
+		r->taps[i] = r->lines[t->line];
+		r->tapDelays[i] = (unsigned)lround((double)t->delay * step);
+	}
+	r->inputGain = c->inputGain;
+}
+
+void ss_reverb_set_time(SS_Reverb *r, unsigned char time) {
+	if(!r) return;
+	r->parameters.time = time;
+	double v = time > 127 ? 127 : time;
+	r->timeGain = FEEDBACK_LIMIT * fmin(v, TIME_AT_LIMIT) / TIME_AT_LIMIT;
+	r->delaySamples = to_host(DELAY_BASE + DELAY_STEP * (int)v, r->step);
+	r->delayHalfSamples = to_host(DELAY_BASE + (DELAY_STEP / 2) * (int)v, r->step);
+}
+
+void ss_reverb_set_pre_delay_time(SS_Reverb *r, unsigned char preDelayTime) {
+	if(!r) return;
+	r->parameters.preDelayTime = preDelayTime;
+	double v = preDelayTime > MAX_PRE_DELAY ? MAX_PRE_DELAY : preDelayTime;
+	r->preDelaySamples = (unsigned)lround(v * r->sampleRate / 1000.0);
+}
+
+void ss_reverb_set_pre_lowpass(SS_Reverb *r, unsigned char preLowpass) {
+	if(!r) return;
+	r->parameters.preLowpass = preLowpass;
+	gs_send_pre_lp(&r->input, preLowpass);
+}
+
+void ss_reverb_set_macro(SS_Reverb *r, unsigned char value) {
+	if(!r) return;
+	/* SC-8850 manual page 81 */
+	ss_reverb_set_level(r, 64);
+	ss_reverb_set_pre_delay_time(r, 0);
+	ss_reverb_set_character(r, value);
 	switch(value) {
-			/**
-			 * REVERB MACRO is a macro parameter that allows global setting of reverb parameters.
-			 * When you select the reverb type with REVERB MACRO, each reverb parameter will be set to their most
-			 * suitable value.
-			 *
-			 * Room1, Room2, Room3
-			 * These reverbs simulate the reverberation of a room. They provide a well-defined
-			 * spacious reverberation.
-			 * Hall1, Hall2
-			 * These reverbs simulate the reverberation of a concert hall. They provide a deeper
-			 * reverberation than the Room reverbs.
-			 * Plate
-			 * This simulates a plate reverb (a studio device using a metal plate).
-			 * Delay
-			 * This is a conventional delay that produces echo effects.
-			 * Panning Delay
-			 * This is a special delay in which the delayed sounds move left and right.
-			 * It is effective when you are listening in stereo.
-			 */
-		case 0: {
-			// Room1
-			ss_reverb_set_pre_lowpass(reverb, 3);
-			ss_reverb_set_time(reverb, 80);
-			ss_reverb_set_delay_feedback(reverb, 0);
-			ss_reverb_set_pre_delay_time(reverb, 0);
+		case 0: /* Room1 */
+			ss_reverb_set_pre_lowpass(r, 3);
+			ss_reverb_set_time(r, 80);
+			ss_reverb_set_delay_feedback(r, 0);
+			ss_reverb_set_pre_delay_time(r, 0);
 			break;
-		}
-
-		case 1: {
-			// Room2
-			ss_reverb_set_pre_lowpass(reverb, 4);
-			ss_reverb_set_time(reverb, 56);
-			ss_reverb_set_delay_feedback(reverb, 0);
+		case 1: /* Room2 */
+			ss_reverb_set_pre_lowpass(r, 4);
+			ss_reverb_set_time(r, 56);
+			ss_reverb_set_delay_feedback(r, 0);
 			break;
-		}
-
-		case 2: {
-			// Room3
-			ss_reverb_set_pre_lowpass(reverb, 0);
-			ss_reverb_set_time(reverb, 72);
-			ss_reverb_set_delay_feedback(reverb, 0);
+		case 2: /* Room3 */
+			ss_reverb_set_pre_lowpass(r, 0);
+			ss_reverb_set_time(r, 72);
+			ss_reverb_set_delay_feedback(r, 0);
 			break;
-		}
-
-		case 3: {
-			// Hall1
-			ss_reverb_set_pre_lowpass(reverb, 4);
-			ss_reverb_set_time(reverb, 72);
-			ss_reverb_set_delay_feedback(reverb, 0);
+		case 3: /* Hall1 */
+			ss_reverb_set_pre_lowpass(r, 4);
+			ss_reverb_set_time(r, 72);
+			ss_reverb_set_delay_feedback(r, 0);
 			break;
-		}
-
-		case 4: {
-			// Hall2
-			ss_reverb_set_pre_lowpass(reverb, 0);
-			ss_reverb_set_time(reverb, 64);
-			ss_reverb_set_delay_feedback(reverb, 0);
+		case 4: /* Hall2 */
+			ss_reverb_set_pre_lowpass(r, 0);
+			ss_reverb_set_time(r, 64);
+			ss_reverb_set_delay_feedback(r, 0);
 			break;
-		}
-
-		case 5: {
-			// Plate
-			ss_reverb_set_pre_lowpass(reverb, 0);
-			ss_reverb_set_time(reverb, 88);
-			ss_reverb_set_delay_feedback(reverb, 0);
+		case 5: /* Plate */
+			ss_reverb_set_pre_lowpass(r, 0);
+			ss_reverb_set_time(r, 88);
+			ss_reverb_set_delay_feedback(r, 0);
 			break;
-		}
-
-		case 6: {
-			// Delay
-			ss_reverb_set_pre_lowpass(reverb, 0);
-			ss_reverb_set_time(reverb, 32);
-			ss_reverb_set_delay_feedback(reverb, 40);
+		case 6: /* Delay */
+			ss_reverb_set_pre_lowpass(r, 0);
+			ss_reverb_set_time(r, 32);
+			ss_reverb_set_delay_feedback(r, 40);
 			break;
-		}
-
-		case 7: {
-			// Panning delay
-			ss_reverb_set_pre_lowpass(reverb, 0);
-			ss_reverb_set_time(reverb, 64);
-			ss_reverb_set_delay_feedback(reverb, 32);
+		case 7: /* Panning delay */
+			ss_reverb_set_pre_lowpass(r, 0);
+			ss_reverb_set_time(r, 64);
+			ss_reverb_set_delay_feedback(r, 32);
 			break;
-		}
-
-		default: {
-			// Check for invalid macros
-			// Testcase: 18 - Dichromatic Lotus Butterfly ~ Ancients (ZUN).mid
+		default:
 			return;
-		}
 	}
 }
 
-void ss_reverb_process(SS_Reverb *reverb,
-                       const float *input,
-                       float *outputL, float *outputR,
-                       int sample_count) {
-	int i;
-	switch(reverb->parameters.character) {
-		default: {
-			// Reverb
-			ss_dattorro_reverb_process(reverb->dattorro, input, outputL, outputR, sample_count);
-			return;
+void ss_reverb_process(SS_Reverb *r, const float *input,
+                       float *outputL, float *outputR, int sample_count) {
+	if(!r) return;
+	const double outputGain = r->outputGain;
+	const unsigned preDelaySamples = r->preDelaySamples;
+
+	if(r->delayCharacter) {
+		const unsigned delaySamples = r->delaySamples;
+		const unsigned delayHalfSamples = r->delayHalfSamples;
+		const double fb = r->delayFeedbackGain;
+		const bool panning = r->panning;
+		for(int i = 0; i < sample_count; i++) {
+			gs_delay_write(&r->preDelay, gs_send_process(&r->input, input[i]));
+			const float echo = gs_delay_read(&r->delayLine, delaySamples - 1);
+			gs_delay_write(&r->delayLine,
+			               (float)(gs_delay_read(&r->preDelay, preDelaySamples) + fb * echo));
+			outputL[i] += (float)(outputGain * (panning ? gs_delay_read(&r->delayLine, delayHalfSamples) : echo));
+			outputR[i] += (float)(outputGain * echo);
 		}
+		return;
+	}
 
-		case 6: {
-			// Delay
-			// Process pre-lowpass
-			const float *delayIn;
-			if(reverb->parameters.preLowpass > 0) {
-				float *preLPF = reverb->delayPreLPF;
-				double z = reverb->preLPFz;
-				const double a = reverb->preLPFa;
-				for(i = 0; i < sample_count; i++) {
-					const double x = input[i];
-					z += a * (x - z);
-					preLPF[i] = (float)z;
-				}
-				reverb->preLPFz = z;
-				delayIn = preLPF;
-			} else {
-				delayIn = input;
-			}
-
-			ss_delay_line_process(reverb->delayLeft, delayIn, reverb->delayLeftOutput, sample_count);
-
-			// Mix down
-			const double g = reverb->delayGain;
-			const float *delay = reverb->delayLeftOutput;
-			for(i = 0; i < sample_count; i++) {
-				const double sample = (double)delay[i] * g;
-				*outputL = (float)((double)*outputL + sample);
-				*outputR = (float)((double)*outputR + sample);
-				outputL++;
-				outputR++;
-			}
-			return;
+	const double feedback = r->timeGain * DAMPING_GAIN;
+	const double inputGain = r->inputGain;
+	for(int i = 0; i < sample_count; i++) {
+		gs_delay_write(&r->preDelay, (float)(inputGain * gs_send_process(&r->input, input[i])));
+		float x = gs_delay_read(&r->preDelay, preDelaySamples);
+		for(int s = 0; s < 4; s++) x = gs_ap_process(&r->diffuser[s], x);
+		gs_tank_process(&r->left, x, feedback);
+		gs_tank_process(&r->right, x, feedback);
+		float outLeft = 0, outRight = 0;
+		for(int t = 0; t < 4; t++) {
+			outLeft += gs_delay_read(r->taps[t], r->tapDelays[t]);
+			outRight += gs_delay_read(r->taps[t + 4], r->tapDelays[t + 4]);
 		}
-
-		case 7: {
-			// Panning Delay
-			// Process pre-lowpass
-			const float *delayIn;
-			if(reverb->parameters.preLowpass > 0) {
-				float *preLPF = reverb->delayPreLPF;
-				double z = reverb->preLPFz;
-				const double a = reverb->preLPFa;
-				for(i = 0; i < sample_count; i++) {
-					const double x = input[i];
-					z += a * (x - z);
-					preLPF[i] = (float)z;
-				}
-				reverb->preLPFz = z;
-				delayIn = preLPF;
-			} else {
-				delayIn = input;
-			}
-
-			// Mix right into left
-			const double fb = reverb->panDelayFeedback;
-			float *delayLeftInput = reverb->delayLeftInput;
-			float *delayLeftOutput = reverb->delayLeftOutput;
-			float *delayRightOutput = reverb->delayRightOutput;
-			for(i = 0; i < sample_count; i++) {
-				delayLeftInput[i] = (float)(delayIn[i] + (double)delayRightOutput[i] * fb);
-			}
-			// Process left
-			ss_delay_line_process(reverb->delayLeft, delayLeftInput, delayLeftOutput, sample_count);
-			// Process right
-			ss_delay_line_process(reverb->delayRight, delayLeftOutput, delayRightOutput, sample_count);
-			// Mix
-			const double g = reverb->delayGain;
-			for(i = 0; i < sample_count; i++) {
-				*outputL = (float)((double)*outputL + (double)delayLeftOutput[i] * g);
-				*outputR = (float)((double)*outputR + (double)delayRightOutput[i] * g);
-				outputL++;
-				outputR++;
-			}
-			return;
-		}
+		outputL[i] += (float)(outLeft * outputGain);
+		outputR[i] += (float)(outRight * outputGain);
 	}
 }
