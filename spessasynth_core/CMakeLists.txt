@@ -59,6 +59,7 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/engine_components/dsp_chain/lowpass_filter.c
     src/synthesizer/audio_engine/engine_components/dsp_chain/modulation_envelope.c
     src/synthesizer/audio_engine/effects/delay_line.c
+    src/synthesizer/audio_engine/effects/gs_dsp.c
     src/synthesizer/audio_engine/effects/reverb/reverb.c
     src/synthesizer/audio_engine/effects/reverb/dattorro.c
     src/synthesizer/audio_engine/effects/insertion_list.c

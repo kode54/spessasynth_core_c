@@ -770,7 +770,7 @@ void ss_processor_update_active_effects(SS_Processor *proc) {
 	if(!proc->system_params.delay_lock) {
 		bool active = false;
 		if(proc->midi_params.system != SS_SYSTEM_XG) {
-			active = (proc->chorus && proc->chorus->delayGain > 0.0f) ||
+			active = ss_chorus_has_delay_send(proc->chorus) ||
 			         (proc->insertion && proc->insertion->send_level_to_delay > 0.0f);
 			for(int i = 0; !active && i < proc->channel_count; i++) {
 				const SS_MIDIChannel *ch = proc->midi_channels[i];
