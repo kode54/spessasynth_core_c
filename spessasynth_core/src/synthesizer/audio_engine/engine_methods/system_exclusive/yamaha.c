@@ -69,8 +69,9 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 				break;
 			case 0x7e: /* XG Reset */
 			case 0x7f: /* XG System On */
-				proc->midi_params.system = SS_SYSTEM_XG;
+				/* Reset first (it defaults the system to GS), then select XG. */
 				ss_processor_system_reset(proc);
+				proc->midi_params.system = SS_SYSTEM_XG;
 				break;
 			default:
 				break;
