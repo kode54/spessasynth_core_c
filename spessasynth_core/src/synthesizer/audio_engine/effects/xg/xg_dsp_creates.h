@@ -71,6 +71,11 @@ SS_XGEffectProcessor *ss_xg_er2_create(double, int, float *, bool);
 SS_XGEffectProcessor *ss_xg_gate_reverb_create(double, int, float *, bool);
 SS_XGEffectProcessor *ss_xg_reverse_gate_create(double, int, float *, bool);
 
+/* Category-2 distortion programs (xg_distortion.c). */
+SS_XGEffectProcessor *ss_xg_distortion_create(double, int, float *, bool);
+SS_XGEffectProcessor *ss_xg_overdrive_create(double, int, float *, bool);
+SS_XGEffectProcessor *ss_xg_amp_sim_create(double, int, float *, bool);
+
 #ifdef __cplusplus
 }
 #endif

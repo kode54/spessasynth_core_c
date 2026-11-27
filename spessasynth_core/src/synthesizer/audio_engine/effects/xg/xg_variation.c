@@ -39,6 +39,10 @@ static const SS_XGEffectEntry XG_VARIATION_MAP[] = {
 	{ 0x0b00, ss_xg_reverse_gate_create, VAR_MEM },
 	/* Thru. */
 	{ 0x4000, ss_xg_thru_create, 0 },
+	/* Distortion family (variation-only, category 2). */
+	{ 0x4900, ss_xg_distortion_create, 0 },
+	{ 0x4a00, ss_xg_overdrive_create, 0 },
+	{ 0x4b00, ss_xg_amp_sim_create, 0 },
 	/* Chorus / celeste / flanger family (shared programs). */
 	{ 0x4100, cho_chorus1, CHO_MEM },
 	{ 0x4101, cho_chorus2, CHO_MEM },
