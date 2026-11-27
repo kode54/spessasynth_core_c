@@ -36,6 +36,7 @@ typedef enum {
 
 /* ── Modulator ────────────────────────────────────────────────────────────── */
 
+struct SS_CustomCurve;
 typedef struct {
 	uint16_t source_enum; /* packed ModulatorSource */
 	uint16_t amount_source_enum;
@@ -46,6 +47,10 @@ typedef struct {
 	bool is_effect_modulator;
 	bool is_default_resonant_modulator;
 	bool is_mod_wheel_modulator;
+	/* Custom curves (SFe curve type 4), NULL for built-in curves. Owned by
+	 * the bank or static defaults; copied shallowly with the modulator. */
+	const struct SS_CustomCurve *primary_curve;
+	const struct SS_CustomCurve *amount_curve;
 } SS_Modulator;
 
 SS_Modulator SPESSASYNTH_EXPORTS ss_modulator_copy(const SS_Modulator *src);
@@ -401,7 +406,7 @@ SS_SoundBank SPESSASYNTH_EXPORTS *ss_soundbank_load(SS_File *file);
 #define MODISMODWHEEL(s1, s2, dest) \
 	(((ISCC((s1)) && SRCIDX((s1)) == SS_MIDCON_MODULATION_WHEEL) || (ISCC((s2)) && SRCIDX((s2)) == SS_MIDCON_MODULATION_WHEEL)) && ((dest) == SS_GEN_MOD_LFO_TO_PITCH || (dest) == SS_GEN_VIB_LFO_TO_PITCH))
 
-#define MODULATOR(s1, s2, dest, amount, transform) { (s1), (s2), (dest), (amount), (transform), 0, MODISEFFECT((s1), (s2), (dest)), MODISDEFAULTRESONANT((s1), (s2), (dest)), MODISMODWHEEL((s1), (s2), (dest)) }
+#define MODULATOR(s1, s2, dest, amount, transform) { (s1), (s2), (dest), (amount), (transform), 0, MODISEFFECT((s1), (s2), (dest)), MODISDEFAULTRESONANT((s1), (s2), (dest)), MODISMODWHEEL((s1), (s2), (dest)), NULL, NULL }
 
 #define DEFAULT_RESONANT_MOD_SOURCE (MODSRC( \
 SS_MODCURVE_LINEAR,                          \

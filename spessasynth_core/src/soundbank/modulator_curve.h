@@ -33,7 +33,7 @@ typedef struct {
 	int y;
 } SS_CurvePoint;
 
-typedef struct {
+typedef struct SS_CustomCurve {
 	const SS_CurvePoint *points;
 	size_t count;
 } SS_CustomCurve;
