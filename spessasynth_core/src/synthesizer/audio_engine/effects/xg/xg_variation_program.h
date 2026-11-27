@@ -41,6 +41,20 @@ void xg_var_shape_smooth_lfo(SS_XGDSPProgram *p, const uint8_t *list, bool doubl
 uint16_t xg_var_amplitude_depth(int value);
 uint16_t xg_var_pitch_depth(int value);
 
+/* Scale-only input stage (variation programs without the stereo EQ). */
+void xg_var_scale_prepare_input(SS_XGDSPProgram *p, const float *input_left, const float *input_right,
+                                int sample_count, float gain);
+
+/* Category-2 mono base (XGMonoVariationProgram). */
+extern const uint8_t XG_VAR_MONO_UNWRITTEN[5];
+void xg_var_mono_push_hook(SS_XGDSPProgram *p, const uint8_t *list, int count, int offset);
+void xg_var_mix_mono(SS_XGDSPProgram *p, int sample_count);
+void xg_var_filter_output(SS_XGDSPProgram *p, float *buffer, int sample_count);
+void xg_var_mix_output(SS_XGDSPProgram *p, const float *buffer, float *output_left, float *output_right,
+                       int sample_count, float output_gain);
+void xg_var_mono_input_level(SS_XGDSPProgram *p);
+void xg_var_mono_reset_state(SS_XGDSPProgram *p);
+
 #ifdef __cplusplus
 }
 #endif

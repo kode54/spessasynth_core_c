@@ -32,6 +32,11 @@ static const SS_XGEffectEntry XG_VARIATION_MAP[] = {
 	{ 0x0600, ss_xg_delay_lr_create, VAR_MEM },
 	{ 0x0700, ss_xg_echo_create, VAR_MEM },
 	{ 0x0800, ss_xg_cross_delay_create, VAR_MEM },
+	/* Early reflection family (variation-only, category 2). */
+	{ 0x0900, ss_xg_er1_create, VAR_MEM },
+	{ 0x0901, ss_xg_er2_create, VAR_MEM },
+	{ 0x0a00, ss_xg_gate_reverb_create, VAR_MEM },
+	{ 0x0b00, ss_xg_reverse_gate_create, VAR_MEM },
 	/* Thru. */
 	{ 0x4000, ss_xg_thru_create, 0 },
 	/* Chorus / celeste / flanger family (shared programs). */
@@ -51,6 +56,7 @@ static const SS_XGEffectEntry XG_VARIATION_MAP[] = {
 	{ 0x4500, ss_xg_rotary_create, VAR_MEM },
 	{ 0x4600, ss_xg_tremolo_create, VAR_MEM },
 	{ 0x4700, ss_xg_auto_pan_create, VAR_MEM },
+	{ 0x4c00, ss_xg_three_band_eq_create, 0 },
 	{ 0x4d00, ss_xg_two_band_eq_create, 0 },
 };
 

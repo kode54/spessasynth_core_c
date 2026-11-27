@@ -87,6 +87,13 @@ typedef struct SS_XGDSPProgram {
 	float *var_input_left;
 	float *var_input_right;
 	double var_eq_state[6];
+	/* Category-2 mono base (XGMonoVariationProgram): mono sum + dry copies and
+	 * the input/output filter states. */
+	float *var_mono;
+	float *var_dry_left;
+	float *var_dry_right;
+	double mono_x, mono_y, mono_shelf_y;
+	double post_x, post_y, peak_x2, peak_y, peak_y2, post_shelf_y;
 	uint32_t lfo_phase;
 	int lfo_step, lfo_step2;
 	int lfo_offset1, lfo_offset2, lfo_offset3, lfo_offset4, lfo_offset5, lfo_offset6;

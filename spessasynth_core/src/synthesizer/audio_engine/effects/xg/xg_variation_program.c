@@ -140,3 +140,101 @@ uint16_t xg_var_amplitude_depth(int value) {
 uint16_t xg_var_pitch_depth(int value) {
 	return (uint16_t)((value * 0x80) / 0x7f);
 }
+
+void xg_var_scale_prepare_input(SS_XGDSPProgram *p, const float *input_left, const float *input_right,
+                                int sample_count, float gain) {
+	for(int i = 0; i < sample_count; i++) {
+		p->var_input_left[i] = input_left[i] * gain;
+		p->var_input_right[i] = input_right[i] * gain;
+	}
+}
+
+/* ── Category-2 mono base ────────────────────────────────────────────────── */
+
+const uint8_t XG_VAR_MONO_UNWRITTEN[5] = { 0x75, 0x7a, 0x7d, 0x80, 0xae };
+static const uint8_t LIST_MONO_INPUT[] = { 0x6d, 0x6e };
+
+void xg_var_mono_push_hook(SS_XGDSPProgram *p, const uint8_t *list, int count, int offset) {
+	if(!p->push_enabled) return;
+	for(int i = offset; i < offset + count; i++) {
+		const int k = list[i];
+		if(k == 0x76 || k == 0x7a || k == 0x7d || k == 0x80) {
+			p->coefficients[0x76] = (float)((float)((float)(
+				(double)xg_raw_coefficient(p, 0x80) * xg_raw_coefficient(p, 0x7d))
+				* xg_raw_coefficient(p, 0x7a)) * xg_raw_coefficient(p, 0x76));
+			return;
+		}
+	}
+}
+
+void xg_var_mix_mono(SS_XGDSPProgram *p, int sample_count) {
+	const float *c = p->coefficients;
+	const float *inL = p->var_input_left;
+	const float *inR = p->var_input_right;
+	float *mono = p->var_mono;
+	const double dryLeftGain = c[0xad], dryRightGain = c[0xb1];
+	const double leftGain = c[0x6d], rightGain = c[0x6e];
+	const double b1A = c[0x6f], b0A = c[0x70], a1A = c[0x71];
+	const double b1B = c[0x72], b0B = c[0x73], a1B = c[0x74];
+	double monoX = p->mono_x, monoY = p->mono_y, monoShelfY = p->mono_shelf_y;
+	for(int i = 0; i < sample_count; i++) {
+		const double l = inL[i], r = inR[i];
+		p->var_dry_left[i] = (float)(dryLeftGain * l);
+		p->var_dry_right[i] = (float)(dryRightGain * r);
+		const double x = rightGain * r + leftGain * l;
+		const double y = b1A * monoX + b0A * x + a1A * monoY;
+		monoShelfY = y * b0B + b1B * monoY + a1B * monoShelfY;
+		monoX = x;
+		monoY = y;
+		mono[i] = (float)monoShelfY;
+	}
+	p->mono_x = monoX; p->mono_y = monoY; p->mono_shelf_y = monoShelfY;
+}
+
+void xg_var_filter_output(SS_XGDSPProgram *p, float *buffer, int sample_count) {
+	const float *c = p->coefficients;
+	const double hb1 = c[0xa2], hb0 = c[0xa3], ha1 = c[0xa4];
+	const double ma2 = c[0xa5], ma1 = c[0xa6], mb2 = c[0xa7], mb1 = c[0xa8], mb0 = c[0xa9];
+	const double sb1 = c[0xaa], sb0 = c[0xab], sa1 = c[0xac];
+	double postX = p->post_x, postY = p->post_y, peakX2 = p->peak_x2;
+	double peakY = p->peak_y, peakY2 = p->peak_y2, postShelfY = p->post_shelf_y;
+	for(int i = 0; i < sample_count; i++) {
+		const double x = buffer[i];
+		const double first = ha1 * postY + hb1 * postX + hb0 * x;
+		postX = x;
+		const double peak = ma2 * peakY2 + ma1 * peakY + mb2 * peakX2 + mb1 * postY + mb0 * first;
+		peakX2 = postY;
+		postY = first;
+		postShelfY = sb1 * peakY + peak * sb0 + sa1 * postShelfY;
+		peakY2 = peakY;
+		peakY = peak;
+		buffer[i] = (float)postShelfY;
+	}
+	p->post_x = postX; p->post_y = postY; p->peak_x2 = peakX2;
+	p->peak_y = peakY; p->peak_y2 = peakY2; p->post_shelf_y = postShelfY;
+}
+
+void xg_var_mix_output(SS_XGDSPProgram *p, const float *buffer, float *output_left, float *output_right,
+                       int sample_count, float output_gain) {
+	const double outL = p->coefficients[0xb0], outR = p->coefficients[0xb3];
+	const float *dryL = p->var_dry_left;
+	const float *dryR = p->var_dry_right;
+	for(int i = 0; i < sample_count; i++) {
+		const double y = buffer[i];
+		output_left[i] = (float)((outL * y + dryL[i]) * output_gain);
+		output_right[i] = (float)((outR * y + dryR[i]) * output_gain);
+	}
+}
+
+void xg_var_mono_input_level(SS_XGDSPProgram *p) {
+	p->coefficient_words[0x6d] = p->coefficient_words[0x6e] = (uint16_t)(p->insertion ? 0x100 : 0x200);
+	xg_push_coefficients(p, LIST_MONO_INPUT, 2, 0);
+}
+
+void xg_var_mono_reset_state(SS_XGDSPProgram *p) {
+	p->mono_x = p->mono_y = p->mono_shelf_y = 0;
+	p->post_x = p->post_y = 0;
+	p->peak_x2 = p->peak_y = p->peak_y2 = 0;
+	p->post_shelf_y = 0;
+	p->lfo_phase = 0;
+}
