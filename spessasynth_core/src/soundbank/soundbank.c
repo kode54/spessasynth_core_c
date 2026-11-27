@@ -602,6 +602,42 @@ bool ss_modulator_is_identical(const SS_Modulator *a, const SS_Modulator *b) {
 	       curves_identical(a->amount_curve, b->amount_curve);
 }
 
+/* Preset modulators that target an instrument-only generator are ignored, so
+ * they supersede nothing (upstream appliesToPreset / INSTRUMENT_ONLY_GENERATORS). */
+static bool modulator_applies_to_preset(uint16_t dest) {
+	switch(dest) {
+		case SS_GEN_START_ADDRS_OFFSET: case SS_GEN_END_ADDR_OFFSET:
+		case SS_GEN_STARTLOOP_ADDRS_OFFSET: case SS_GEN_ENDLOOP_ADDRS_OFFSET:
+		case SS_GEN_START_ADDRS_COARSE_OFFSET: case SS_GEN_END_ADDRS_COARSE_OFFSET:
+		case SS_GEN_STARTLOOP_ADDRS_COARSE_OFFSET: case SS_GEN_ENDLOOP_ADDRS_COARSE_OFFSET:
+		case SS_GEN_KEYNUM: case SS_GEN_VELOCITY: case SS_GEN_SAMPLE_MODES:
+		case SS_GEN_EXCLUSIVE_CLASS: case SS_GEN_OVERRIDING_ROOT_KEY:
+		case SS_GEN_FILTER_TYPE: case SS_GEN_MOD_LFO_WAVEFORM:
+		case SS_GEN_VIB_LFO_WAVEFORM: case SS_GEN_IGNORE_NOTE_OFF:
+			return false;
+		default:
+			return true;
+	}
+}
+
+/* Of two identical modulators in a list the latter wins: drop every modulator
+ * that has an identical later one (upstream Modulator.getLatestOnly). The copy
+ * is shallow (curve pointers are shared), so compaction needs no freeing. */
+static void modulator_latest_only(SS_Modulator *list, size_t *count) {
+	size_t n = *count, out = 0;
+	for(size_t i = 0; i < n; i++) {
+		bool superseded = false;
+		for(size_t j = i + 1; j < n; j++) {
+			if(ss_modulator_is_identical(&list[i], &list[j])) {
+				superseded = true;
+				break;
+			}
+		}
+		if(!superseded) list[out++] = list[i];
+	}
+	*count = out;
+}
+
 /*
  * Collect all synthesis data for a (note, velocity) pair.
  * Matches BasicPreset.getVoiceParameters() in basic_preset.ts:
@@ -665,19 +701,35 @@ size_t ss_preset_get_synthesis_data(const SS_BasicPreset *preset,
 		(preset_mod_cap + 1) * sizeof(SS_Modulator));
 		size_t preset_mod_count = 0;
 		if(preset_mods) {
-			for(size_t m = 0; m < pz->base.mod_count; m++)
-				preset_mods[preset_mod_count++] = ss_modulator_copy(&pz->base.modulators[m]);
-			for(size_t m = 0; m < preset->global_zone.mod_count; m++) {
-				const SS_Modulator *gm = &preset->global_zone.modulators[m];
-				bool found = false;
-				for(size_t k = 0; k < preset_mod_count; k++) {
-					if(ss_modulator_is_identical(&preset_mods[k], gm)) {
-						found = true;
-						break;
-					}
+			for(size_t m = 0; m < pz->base.mod_count; m++) {
+				const SS_Modulator *pm = &pz->base.modulators[m];
+				if(modulator_applies_to_preset(pm->dest_enum))
+					preset_mods[preset_mod_count++] = ss_modulator_copy(pm);
+			}
+			modulator_latest_only(preset_mods, &preset_mod_count);
+			/* Preset global: filter + keep-last, then add the unique ones. */
+			SS_Modulator *gtmp = (SS_Modulator *)malloc(
+				(preset->global_zone.mod_count + 1) * sizeof(SS_Modulator));
+			if(gtmp) {
+				size_t gcount = 0;
+				for(size_t m = 0; m < preset->global_zone.mod_count; m++) {
+					const SS_Modulator *gm = &preset->global_zone.modulators[m];
+					if(modulator_applies_to_preset(gm->dest_enum))
+						gtmp[gcount++] = ss_modulator_copy(gm);
 				}
-				if(!found)
-					preset_mods[preset_mod_count++] = ss_modulator_copy(gm);
+				modulator_latest_only(gtmp, &gcount);
+				for(size_t m = 0; m < gcount; m++) {
+					bool found = false;
+					for(size_t k = 0; k < preset_mod_count; k++) {
+						if(ss_modulator_is_identical(&preset_mods[k], &gtmp[m])) {
+							found = true;
+							break;
+						}
+					}
+					if(!found)
+						preset_mods[preset_mod_count++] = gtmp[m];
+				}
+				free(gtmp);
 			}
 		}
 
@@ -763,21 +815,30 @@ size_t ss_preset_get_synthesis_data(const SS_BasicPreset *preset,
 			sd->modulators = (SS_Modulator *)malloc((mod_cap + 1) * sizeof(SS_Modulator));
 			sd->mod_count = 0;
 			if(sd->modulators) {
-				/* 1. Inst zone mods */
+				/* 1. Inst zone mods (keep-last of identical) */
 				for(size_t m = 0; m < iz->base.mod_count; m++)
 					sd->modulators[sd->mod_count++] = ss_modulator_copy(&iz->base.modulators[m]);
-				/* 2. Unique from inst global zone */
-				for(size_t m = 0; m < inst->global_zone.mod_count; m++) {
-					const SS_Modulator *gm = &inst->global_zone.modulators[m];
-					bool found = false;
-					for(size_t k = 0; k < sd->mod_count; k++) {
-						if(ss_modulator_is_identical(&sd->modulators[k], gm)) {
-							found = true;
-							break;
+				modulator_latest_only(sd->modulators, &sd->mod_count);
+				/* 2. Unique from inst global zone (keep-last first) */
+				SS_Modulator *igtmp = (SS_Modulator *)malloc(
+					(inst->global_zone.mod_count + 1) * sizeof(SS_Modulator));
+				if(igtmp) {
+					size_t igcount = 0;
+					for(size_t m = 0; m < inst->global_zone.mod_count; m++)
+						igtmp[igcount++] = ss_modulator_copy(&inst->global_zone.modulators[m]);
+					modulator_latest_only(igtmp, &igcount);
+					for(size_t m = 0; m < igcount; m++) {
+						bool found = false;
+						for(size_t k = 0; k < sd->mod_count; k++) {
+							if(ss_modulator_is_identical(&sd->modulators[k], &igtmp[m])) {
+								found = true;
+								break;
+							}
 						}
+						if(!found)
+							sd->modulators[sd->mod_count++] = igtmp[m];
 					}
-					if(!found)
-						sd->modulators[sd->mod_count++] = ss_modulator_copy(gm);
+					free(igtmp);
 				}
 				/* 3. Unique bank defaults */
 				for(size_t m = 0; m < def_mod_count; m++) {
