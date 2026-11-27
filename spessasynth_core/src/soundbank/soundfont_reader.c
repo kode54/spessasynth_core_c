@@ -40,6 +40,29 @@ static int8_t read_s8(SS_File *file, size_t pos) {
 
 /* ── Modulator reader ────────────────────────────────────────────────────── */
 
+/* SF2 2.04 §8.2: a modulator with an illegal source is ignored. CC sources
+ * 0/6/32/38/98-101/120+ are illegal; non-CC sources must be general ones. */
+static bool illegal_mod_source(uint16_t se) {
+	const bool is_cc = (se & 0x80) != 0;
+	const uint8_t idx = se & 0x7F;
+	if(is_cc)
+		return idx == 0 || idx == 6 || idx == 32 || idx == 38 ||
+		       (idx >= 98 && idx <= 101) || idx >= 120;
+	switch(idx) {
+		case SS_MODSRC_NO_CONTROLLER:
+		case SS_MODSRC_NOTE_ON_VELOCITY:
+		case SS_MODSRC_NOTE_ON_KEYNUM:
+		case SS_MODSRC_POLY_PRESSURE:
+		case SS_MODSRC_CHANNEL_PRESSURE:
+		case SS_MODSRC_PITCH_WHEEL:
+		case SS_MODSRC_PITCH_WHEEL_RANGE:
+		case SS_MODSRC_MODULATION_DEPTH_RANGE:
+			return false;
+		default:
+			return true;
+	}
+}
+
 static SS_Modulator read_modulator(SS_File *file) {
 	SS_Modulator m;
 	memset(&m, 0, sizeof(m));
@@ -84,6 +107,12 @@ static SS_Modulator read_modulator(SS_File *file) {
 		m.amount_source_enum = 0x0011;
 		m.transform_amount *= 32.0;
 	}
+
+	/* Ignore modulators with an illegal source or a destination beyond the
+	 * SF2 generator range (SFe destinations are not read from SF2 files). */
+	if(m.dest_enum > SS_GEN_END_OPER ||
+	   illegal_mod_source(m.source_enum) || illegal_mod_source(m.amount_source_enum))
+		m.dest_enum = (uint16_t)SS_GEN_INVALID;
 
 	return m;
 }

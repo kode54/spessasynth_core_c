@@ -84,6 +84,30 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 		if(channel_idx < 0 || channel_idx >= proc->channel_count) return;
 		SS_MIDIChannel *mch = proc->midi_channels[channel_idx];
 
+		/* XG controller matrix: six destinations per source (pitch, cutoff,
+		 * amplitude, LFO1 pitch/filter/amplitude). Tested against s-yxg50. */
+		if((a3 >= 0x1d && a3 <= 0x28) || (a3 >= 0x4d && a3 <= 0x58) ||
+		   (a3 >= 0x5a && a3 <= 0x5f) || (a3 >= 0x61 && a3 <= 0x66)) {
+			int start_addr;
+			SS_MatrixSource source;
+			if(a3 <= 0x22) { start_addr = 0x1d; source = SS_MTX_SRC_MOD_WHEEL; }
+			else if(a3 <= 0x28) { start_addr = 0x23; source = SS_MTX_SRC_PITCH_WHEEL; }
+			else if(a3 <= 0x52) { start_addr = 0x4d; source = SS_MTX_SRC_CHANNEL_PRESSURE; }
+			else if(a3 <= 0x58) { start_addr = 0x53; source = SS_MTX_SRC_POLY_PRESSURE; }
+			else if(a3 <= 0x5f) { start_addr = 0x5a; source = SS_MTX_SRC_CC1; }
+			else { start_addr = 0x61; source = SS_MTX_SRC_CC2; }
+			static const SS_MatrixDestination dests[6] = {
+				SS_MTX_DST_PITCH, SS_MTX_DST_CUTOFF, SS_MTX_DST_AMPLITUDE,
+				SS_MTX_DST_LFO1_PITCH, SS_MTX_DST_LFO1_FILTER, SS_MTX_DST_LFO1_AMPLITUDE
+			};
+			const int di = a3 - start_addr;
+			if(di >= 0 && di < 6) {
+				ss_controller_matrix_set_cell(&mch->matrix, true, source, dests[di], data);
+				ss_channel_recompute_matrix(mch);
+			}
+			return;
+		}
+
 		switch(a3) {
 			default:
 				/* Unsupported XG message */
@@ -162,11 +186,6 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 			case 0x1c: /* Release time (CC72) */
 				ss_channel_controller(mch, SS_MIDCON_RELEASE_TIME, (int)data, t);
 				break;
-			case 0x23: { /* Bend pitch control (pitch wheel range) */
-				const int centeredValue = (int)data - 64;
-				ss_channel_set_pitch_wheel_range(mch, centeredValue * 128);
-				break;
-			}
 		}
 		return;
 	}
