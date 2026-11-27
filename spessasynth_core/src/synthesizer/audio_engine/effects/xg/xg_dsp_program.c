@@ -118,14 +118,16 @@ void xg_program_update_connection(SS_XGDSPProgram *p, bool is_insertion) {
 }
 
 void xg_push_coefficients(SS_XGDSPProgram *p, const uint8_t *list, int count, int offset) {
-	if(!p->push_enabled) return;
-	const int mode_offset = p->category * XG_COEFFICIENT_COUNT;
-	for(int i = offset; i < offset + count; i++) {
-		const int k = list[i];
-		const int mode = XG_COEFFICIENT_MODES[mode_offset + k];
-		if(mode != -1)
-			p->coefficients[k] = xg_word_to_float(p->coefficient_words[k], mode);
+	if(p->push_enabled) {
+		const int mode_offset = p->category * XG_COEFFICIENT_COUNT;
+		for(int i = offset; i < offset + count; i++) {
+			const int k = list[i];
+			const int mode = XG_COEFFICIENT_MODES[mode_offset + k];
+			if(mode != -1)
+				p->coefficients[k] = xg_word_to_float(p->coefficient_words[k], mode);
+		}
 	}
+	if(p->push_hook) p->push_hook(p, list, count, offset);
 }
 
 float xg_raw_coefficient(SS_XGDSPProgram *p, int index) {

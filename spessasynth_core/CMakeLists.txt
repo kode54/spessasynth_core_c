@@ -63,6 +63,7 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/xg/xg_effect.c
     src/synthesizer/audio_engine/effects/xg/xg_dsp_program.c
     src/synthesizer/audio_engine/effects/xg/xg_reverb.c
+    src/synthesizer/audio_engine/effects/xg/xg_chorus.c
     src/synthesizer/audio_engine/effects/reverb/reverb.c
     src/synthesizer/audio_engine/effects/reverb/dattorro.c
     src/synthesizer/audio_engine/effects/insertion_list.c

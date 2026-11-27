@@ -90,6 +90,9 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 			case 0x0c: /* Reverb return */
 				proc->xg_reverb->return_level = data;
 				break;
+			case 0x0d: /* Reverb pan */
+				proc->xg_reverb->pan = data;
+				break;
 			case 0x20: /* Chorus type */
 				if(len >= 8)
 					ss_xg_block_set_type(proc->xg_chorus, ((uint32_t)syx[6] << 8) | syx[7]);
@@ -97,18 +100,33 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 			case 0x2c: /* Chorus return */
 				proc->xg_chorus->return_level = data;
 				break;
+			case 0x2d: /* Chorus pan */
+				proc->xg_chorus->pan = data;
+				break;
+			case 0x2e: /* Chorus send to reverb */
+				proc->xg_chorus->send_to_reverb = data;
+				break;
 			case 0x40: /* Variation type */
 				if(len >= 8)
 					ss_xg_block_set_type(proc->xg_variation, ((uint32_t)syx[6] << 8) | syx[7]);
+				break;
+			case 0x56: /* Variation return */
+				proc->xg_variation->return_level = data;
+				break;
+			case 0x57: /* Variation pan */
+				proc->xg_variation->pan = data;
+				break;
+			case 0x58: /* Variation send to reverb */
+				proc->xg_variation->send_to_reverb = data;
+				break;
+			case 0x59: /* Variation send to chorus */
+				proc->xg_variation->send_to_chorus = data;
 				break;
 			case 0x5a: /* Variation connection: 0 = insertion, 1 = system */
 				proc->xg_variation_insertion = (data == 0);
 				break;
 			case 0x5b: /* Variation part number */
 				proc->xg_variation->part_number = (int)data + channel_offset;
-				break;
-			case 0x5c: /* Variation return */
-				proc->xg_variation->return_level = data;
 				break;
 			default:
 				break;

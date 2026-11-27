@@ -26,7 +26,7 @@ extern "C" {
 #define XG_BOOST 1.414199948310852f
 #define XG_STEREO_SEND_LEVEL 0.5
 #define XG_VARIATION_INPUT_LEVEL (181.0 / 64.0)
-#define XG_RETURN_GAIN (182.0 / 512.0 / 1.4142135623730951)
+#define XG_RETURN_GAIN (182.0 / 512.0 / 0.7071067811865476)
 #define XG_PHASE_MASK 0x7fffff
 #define XG_TRIANGLE_PEAK 4194304.0
 #define XG_TRIANGLE_SCALE (1.0 / XG_TRIANGLE_PEAK)
@@ -77,6 +77,9 @@ typedef struct SS_XGDSPProgram {
 	                float *output_left, float *output_right,
 	                int sample_count, bool is_insertion);
 	void (*reset_state)(struct SS_XGDSPProgram *p);
+	/* Called after every coefficient push (upstream's virtual pushCoefficients);
+	 * the chorus derives its integer LFO parameters here. NULL for most. */
+	void (*push_hook)(struct SS_XGDSPProgram *p, const uint8_t *list, int count, int offset);
 } SS_XGDSPProgram;
 
 /* Rounding helpers matching the original's x87 24-bit truncating FPU. */

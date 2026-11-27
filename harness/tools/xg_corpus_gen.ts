@@ -71,7 +71,7 @@ for (const [conn, label] of [[0, "Insertion"], [1, "System"]] as [number, string
     t.xg(0x02, 0x01, 0x40, [0x05, 0x00]); // variation type = Delay L,C,R
     t.xg(0x02, 0x01, 0x5a, [conn]);        // connection
     t.xg(0x02, 0x01, 0x5b, [0]);           // variation part 0
-    t.xg(0x02, 0x01, 0x5c, [100]);         // variation return
+    t.xg(0x02, 0x01, 0x56, [100]);         // variation return
     t.wait(480);
     pattern(t);
     await emit(t, `XG Synth Variation ${label}`);

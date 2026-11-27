@@ -63,6 +63,10 @@ typedef struct {
 	/* System-effect mixing (reverb/chorus): return gain and equal-power pan. */
 	int return_level;
 	int pan;
+	/* Wet output sent to the next system effect (gain = send/64). Chorus has
+	 * send_to_reverb; variation has both. Default 0 (no feed). */
+	int send_to_reverb;
+	int send_to_chorus;
 	/* Variation/insertion routing. */
 	int part_number;
 	int connection; /* 0 insertion, 1 system */
@@ -89,6 +93,9 @@ SS_XGEffectProcessor *ss_xg_thru_create(double sr, int max_buf, float *memory, b
 
 /* The XG reverb block (17 S-YXG50 reverb types). */
 SS_XGEffectBlock *ss_xg_reverb_block_new(double sample_rate, int max_buffer_size);
+
+/* The XG chorus block (17 S-YXG50 chorus/celeste/flanger types). */
+SS_XGEffectBlock *ss_xg_chorus_block_new(double sample_rate, int max_buffer_size);
 
 #ifdef __cplusplus
 }

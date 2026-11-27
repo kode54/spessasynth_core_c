@@ -105,6 +105,8 @@ void ss_xg_block_reset(SS_XGEffectBlock *b) {
 	ss_xg_block_set_type(b, b->default_type);
 	b->return_level = 64;
 	b->pan = 64;
+	b->send_to_reverb = 0;
+	b->send_to_chorus = 0;
 }
 
 void ss_xg_block_set_parameter(SS_XGEffectBlock *b, int param, int value) {

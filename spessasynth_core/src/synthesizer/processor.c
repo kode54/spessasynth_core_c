@@ -167,7 +167,7 @@ SS_Processor *ss_processor_create(uint32_t sample_rate,
 	/* XG stereo effect blocks. The DSP type maps land with the XG DSP port;
 	 * for now each block falls back to Thru. */
 	proc->xg_reverb = ss_xg_reverb_block_new((double)sample_rate, SS_MAX_SOUND_CHUNK);
-	proc->xg_chorus = ss_xg_block_new((double)sample_rate, SS_MAX_SOUND_CHUNK, false);
+	proc->xg_chorus = ss_xg_chorus_block_new((double)sample_rate, SS_MAX_SOUND_CHUNK);
 	proc->xg_variation = ss_xg_block_new((double)sample_rate, SS_MAX_SOUND_CHUNK, true);
 	for(int i = 0; i < SS_XG_INSERTION_COUNT; i++)
 		proc->xg_insertion[i] = ss_xg_block_new((double)sample_rate, SS_MAX_SOUND_CHUNK, true);
@@ -571,29 +571,41 @@ static void ss_processor_render_xg(SS_Processor *proc,
 			}
 		}
 	} else {
-		/* Variation system feeds chorus and reverb. */
+		/* Variation system feeds chorus and reverb, gated by its send levels
+		 * (gain send/64), independent of the return. */
 		SS_XGEffectBlock *v = proc->xg_variation;
 		if(v->processor)
 			v->processor->process(v->processor, proc->xg_variation_input_l, proc->xg_variation_input_r,
 			                      v->output_left, v->output_right, n, false);
 		xg_mix_system(v, out_left, out_right, 0, n);
-		for(int j = 0; j < n; j++) {
-			proc->xg_chorus_input_l[j] += v->output_left[j];
-			proc->xg_chorus_input_r[j] += v->output_right[j];
-			proc->xg_reverb_input_l[j] += v->output_left[j];
-			proc->xg_reverb_input_r[j] += v->output_right[j];
+		if(v->send_to_reverb > 0) {
+			const double g = v->send_to_reverb / 64.0;
+			for(int j = 0; j < n; j++) {
+				proc->xg_reverb_input_l[j] += (float)(v->output_left[j] * g);
+				proc->xg_reverb_input_r[j] += (float)(v->output_right[j] * g);
+			}
+		}
+		if(v->send_to_chorus > 0) {
+			const double g = v->send_to_chorus / 64.0;
+			for(int j = 0; j < n; j++) {
+				proc->xg_chorus_input_l[j] += (float)(v->output_left[j] * g);
+				proc->xg_chorus_input_r[j] += (float)(v->output_right[j] * g);
+			}
 		}
 	}
 
-	/* Chorus feeds reverb. */
+	/* Chorus feeds reverb, gated by its send level (gain send/64). */
 	SS_XGEffectBlock *c = proc->xg_chorus;
 	if(c->processor)
 		c->processor->process(c->processor, proc->xg_chorus_input_l, proc->xg_chorus_input_r,
 		                      c->output_left, c->output_right, n, false);
 	xg_mix_system(c, out_left, out_right, 0, n);
-	for(int j = 0; j < n; j++) {
-		proc->xg_reverb_input_l[j] += c->output_left[j];
-		proc->xg_reverb_input_r[j] += c->output_right[j];
+	if(c->send_to_reverb != 0) {
+		const double g = c->send_to_reverb / 64.0;
+		for(int j = 0; j < n; j++) {
+			proc->xg_reverb_input_l[j] += (float)(c->output_left[j] * g);
+			proc->xg_reverb_input_r[j] += (float)(c->output_right[j] * g);
+		}
 	}
 
 	/* Reverb last, straight to output. */
@@ -1000,6 +1012,19 @@ void ss_processor_system_reset(SS_Processor *proc) {
 		}
 		proc->insertion_active = false;
 	}
+
+	/* Reset the XG effect blocks to their defaults (upstream reset() resets
+	 * them regardless of the target system). Variation defaults to insertion
+	 * connection, part 127. */
+	if(proc->xg_reverb) ss_xg_block_reset(proc->xg_reverb);
+	if(proc->xg_chorus) ss_xg_block_reset(proc->xg_chorus);
+	if(proc->xg_variation) {
+		ss_xg_block_reset(proc->xg_variation);
+		proc->xg_variation->part_number = 127;
+	}
+	for(int i = 0; i < SS_XG_INSERTION_COUNT; i++)
+		if(proc->xg_insertion[i]) ss_xg_block_reset(proc->xg_insertion[i]);
+	proc->xg_variation_insertion = true;
 
 	for(int i = 0; i < proc->channel_count; i++) {
 		SS_MIDIChannel *ch = proc->midi_channels[i];
