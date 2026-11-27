@@ -240,9 +240,12 @@ void ss_voice_compute_modulators(SS_Voice *v, const SS_MIDIChannel *ch,
 /* helper */
 void ss_channel_compute_modulators_for(SS_MIDIChannel *ch, double time,
                                        int source_uses_cc, int source_index) {
-	for(size_t v = 0; v < ch->voice_count; v++)
-		ss_voice_compute_modulators_for(ch->voices[v], ch, time,
+	for(size_t v = 0; v < ch->voice_count; v++) {
+		SS_Voice *voice = ch->voices[v];
+		if(!voice || !voice->is_active) continue;
+		ss_voice_compute_modulators_for(voice, ch, time,
 		                                source_uses_cc, source_index);
+	}
 }
 
 void ss_channel_compute_modulators(SS_MIDIChannel *ch, double time) {
