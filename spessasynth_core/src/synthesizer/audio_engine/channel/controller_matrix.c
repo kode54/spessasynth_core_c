@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "controller_matrix.h"
+#include "../../../soundbank/modulator_curve.h"
 
 #define D SS_MATRIX_DEST_COUNT
 #define S SS_MATRIX_SOURCE_COUNT
@@ -35,13 +36,6 @@ static const double RANGE[SS_MATRIX_DEST_COUNT] = {
 	2400, /* lfo2Filter */
 	1     /* lfo2Amplitude */
 };
-
-uint16_t ss_source_value_14bit(int w) {
-	if(w < 0) w = 0;
-	if(w > 16383) w = 16383;
-	if(w <= 8192) return (uint16_t)w;
-	return (uint16_t)(8192 + (int)((8192.0 * (w - 8192)) / 8191.0 + 0.5));
-}
 
 static void update_flags(SS_ControllerMatrix *m) {
 	const uint8_t *d = m->depths;

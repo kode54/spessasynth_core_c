@@ -79,8 +79,6 @@ void ss_controller_matrix_recompute(SS_ControllerMatrix *m,
                                     int cc1, int cc2,
                                     const uint8_t *poly_pressures,
                                     const int16_t *pitch_wheels);
-/* Center-max 14-bit source value (SFe 4.0 §7.2), shared with modulator curves. */
-uint16_t ss_source_value_14bit(int w);
 
 #ifdef __cplusplus
 }
