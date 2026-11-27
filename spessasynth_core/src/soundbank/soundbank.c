@@ -965,7 +965,149 @@ typedef struct {
 	uint8_t bank_offset_lsb;
 } SS_SoundBankMatch;
 
-SS_BasicPreset *ss_soundbanks_find_preset(SS_SoundBank **banks,
+/* A selectable preset with its effective (offset-applied) bank, mirroring
+ * upstream SoundBankManagerPreset. */
+typedef struct {
+	SS_BasicPreset *p;
+	uint16_t msb;
+	uint16_t lsb;
+} SelectablePreset;
+
+static bool selectable_is_drum(const SelectablePreset *e) {
+	return e->p->is_gm_gs_drum ||
+	       (e->p->parent_bank && e->p->parent_bank->is_xg_bank &&
+	        ss_bank_msb_is_xg_drum(e->msb));
+}
+static bool selectable_is_xg_drum(const SelectablePreset *e) {
+	return selectable_is_drum(e) && !e->p->is_gm_gs_drum;
+}
+
+/* Upstream MIDIPatchTools.compare: GM/GS drums last, then program, MSB, LSB. */
+static int compare_selectable(const void *a, const void *b) {
+	const SelectablePreset *aa = (const SelectablePreset *)a;
+	const SelectablePreset *bb = (const SelectablePreset *)b;
+	if(aa->p->is_gm_gs_drum && !bb->p->is_gm_gs_drum) return 1;
+	if(!aa->p->is_gm_gs_drum && bb->p->is_gm_gs_drum) return -1;
+	if(aa->p->program != bb->p->program) return (int)aa->p->program - (int)bb->p->program;
+	if(aa->msb != bb->msb) return (int)aa->msb - (int)bb->msb;
+	return (int)aa->lsb - (int)bb->lsb;
+}
+
+/* Deduplicate by patch identity (first bank wins), then sort by compare().
+ * Mirrors SoundBankManager.generatePresetList. Returns the new count. */
+static size_t selectable_dedup_sort(SelectablePreset *list, size_t count) {
+	size_t out = 0;
+	for(size_t i = 0; i < count; i++) {
+		bool dup = false;
+		for(size_t k = 0; k < out; k++) {
+			if(list[k].p->program == list[i].p->program &&
+			   list[k].msb == list[i].msb && list[k].lsb == list[i].lsb &&
+			   list[k].p->is_gm_gs_drum == list[i].p->is_gm_gs_drum) {
+				dup = true;
+				break;
+			}
+		}
+		if(!dup) list[out++] = list[i];
+	}
+	qsort(list, out, sizeof(*list), &compare_selectable);
+	return out;
+}
+
+/* Faithful port of upstream MIDIPatchTools.selectPatch over a sorted,
+ * deduplicated selectable list. */
+static SS_BasicPreset *select_patch_core(SelectablePreset *list, size_t count,
+                                         uint8_t program, uint16_t bank_msb,
+                                         uint16_t bank_lsb, int midi_system,
+                                         bool is_drum_channel, bool channel10) {
+	if(count == 0) return NULL;
+	const bool isXG = midi_system == SS_SYSTEM_XG;
+	const bool isGM2 = midi_system == SS_SYSTEM_GM2;
+	if(is_drum_channel && isXG) {
+		is_drum_channel = false;
+		bank_lsb = 0;
+		bank_msb = isGM2 ? 120 : 127;
+	}
+	const bool xgDrums = ss_bank_msb_is_xg_drum(bank_msb) && isXG;
+	const bool xgDrumFallback = xgDrums || (channel10 && isXG && bank_msb == 126);
+
+	/* Exact match; melodic "MT" presets on bank 127 only count as XG drums
+	 * when the preset declares itself a drum. */
+	for(size_t i = 0; i < count; i++) {
+		SelectablePreset *e = &list[i];
+		if(e->p->program != program || e->msb != bank_msb || e->lsb != bank_lsb)
+			continue;
+		if(is_drum_channel || e->p->is_gm_gs_drum) {
+			if(e->p->is_gm_gs_drum != is_drum_channel) continue;
+		}
+		if(!xgDrums || selectable_is_xg_drum(e)) return e->p;
+		break;
+	}
+
+	if(is_drum_channel) {
+		for(size_t i = 0; i < count; i++)
+			if(list[i].p->is_gm_gs_drum && list[i].p->program == program &&
+			   list[i].lsb == bank_lsb) return list[i].p;
+		for(size_t i = 0; i < count; i++)
+			if(list[i].p->is_gm_gs_drum && list[i].p->program == program)
+				return list[i].p;
+		for(size_t i = 0; i < count; i++)
+			if(selectable_is_drum(&list[i]) && list[i].p->program == program &&
+			   (program < 49 || list[i].msb == 120)) return list[i].p;
+		for(size_t i = 0; i < count; i++)
+			if(list[i].p->is_gm_gs_drum) return list[i].p;
+		for(size_t i = 0; i < count; i++)
+			if(selectable_is_drum(&list[i])) return list[i].p;
+		return list[0].p;
+	}
+
+	if(xgDrumFallback) {
+		for(size_t i = 0; i < count; i++)
+			if(list[i].p->program == program && selectable_is_xg_drum(&list[i]))
+				return list[i].p;
+		for(size_t i = 0; i < count; i++) {
+			if(selectable_is_drum(&list[i]) && list[i].p->program == program) {
+				if(isGM2 || list[i].p->program < 49) return list[i].p;
+				break;
+			}
+		}
+		for(size_t i = 0; i < count; i++)
+			if(selectable_is_xg_drum(&list[i])) return list[i].p;
+		for(size_t i = 0; i < count; i++)
+			if(selectable_is_drum(&list[i])) return list[i].p;
+		return list[0].p;
+	}
+
+	/* Melodic preset: matching program, non-drum. */
+	size_t mel_count = 0;
+	for(size_t i = 0; i < count; i++)
+		if(list[i].p->program == program && !selectable_is_drum(&list[i]))
+			mel_count++;
+	if(mel_count == 0) return list[0].p;
+	SelectablePreset *mel = (SelectablePreset *)malloc(mel_count * sizeof(*mel));
+	if(!mel) return list[0].p;
+	size_t m = 0;
+	for(size_t i = 0; i < count; i++)
+		if(list[i].p->program == program && !selectable_is_drum(&list[i]))
+			mel[m++] = list[i];
+	SS_BasicPreset *result = NULL;
+	if(!isXG) {
+		for(size_t i = 0; i < mel_count && !result; i++)
+			if(mel[i].msb == 0 && mel[i].lsb == bank_lsb) result = mel[i].p;
+	}
+	if(!result) {
+		for(size_t i = 0; i < mel_count && !result; i++)
+			if(isXG ? mel[i].lsb == bank_lsb : mel[i].msb == bank_msb)
+				result = mel[i].p;
+	}
+	if(!result && (bank_lsb != 64 || !isXG)) {
+		const uint16_t bank = bank_msb > bank_lsb ? bank_msb : bank_lsb;
+		for(size_t i = 0; i < mel_count && !result; i++)
+			if(mel[i].lsb == bank || mel[i].msb == bank) result = mel[i].p;
+	}
+	if(!result) result = mel[0].p;
+	free(mel);
+	return result;
+}SS_BasicPreset *ss_soundbanks_find_preset(SS_SoundBank **banks,
                                           const uint16_t *bank_offsets,
                                           size_t bank_count,
                                           uint8_t program,
@@ -973,228 +1115,30 @@ SS_BasicPreset *ss_soundbanks_find_preset(SS_SoundBank **banks,
                                           uint16_t bank_lsb,
                                           int midi_system,
                                           bool is_drum_channel) {
-	SS_BasicPreset *match = NULL;
-
-	const bool isXG = midi_system == SS_SYSTEM_XG;
-
-	if(is_drum_channel && isXG) {
-		/* This shouldn't happen */
-		is_drum_channel = false;
-		bank_lsb = 0;
-		bank_msb = midi_system == SS_SYSTEM_GM2 ? 120 : 127;
-	}
-
-	const bool xgDrums = ss_bank_msb_is_xg_drum(bank_msb) && isXG;
-
+	size_t cap = 0;
+	for(size_t b = 0; b < bank_count; b++) cap += banks[b]->preset_count;
+	if(cap == 0) return NULL;
+	SelectablePreset *list = (SelectablePreset *)malloc(cap * sizeof(*list));
+	if(!list) return NULL;
+	size_t count = 0;
 	for(size_t b = 0; b < bank_count; b++) {
 		SS_SoundBank *bank = banks[b];
-		const unsigned int bank_offset_lsb = bank_offsets[b] >> 8;
-		const unsigned int bank_offset_msb = bank_offsets[b] & 0xff;
+		const uint16_t off_msb = bank_offsets[b] & 0xff;
+		const uint16_t off_lsb = bank_offsets[b] >> 8;
 		for(size_t i = 0; i < bank->preset_count; i++) {
 			SS_BasicPreset *p = &bank->presets[i];
-			if(p->program != program) continue;
-			const bool is_drum_match = (is_drum_channel == p->is_gm_gs_drum);
-			if(!is_drum_match && !isXG) continue;
-			if((p->bank_lsb + bank_offset_lsb) != bank_lsb || (p->bank_msb + bank_offset_msb) != bank_msb) continue;
-			match = p;
-			break;
-		}
-		if(match) break;
-	}
-
-	if(match) {
-		/* Special case:
-		 * Non XG banks sometimes specify melodic "MT" presets at bank 127,
-		 * Which matches XG banks.
-		 * Testcase: 4gmgsmt-sf2_04-compat.sf2
-		 * Only match if the preset declares itself as drums
-		 */
-		if(!xgDrums || (xgDrums && ss_preset_is_xg_drum(match))) {
-			return match;
+			list[count].p = p;
+			list[count].msb = (uint16_t)(p->bank_msb + off_msb);
+			list[count].lsb = (uint16_t)(p->bank_lsb + off_lsb);
+			count++;
 		}
 	}
-
-	/* No exact match... */
-	if(is_drum_channel) {
-		/* GM/GS drums: check for the exact program match */
-		for(size_t b = 0; b < bank_count; b++) {
-			SS_SoundBank *bank = banks[b];
-			for(size_t i = 0; i < bank->preset_count; i++) {
-				SS_BasicPreset *p = &bank->presets[i];
-				if(p->program == program && p->is_gm_gs_drum) {
-					return p;
-				}
-			}
-		}
-
-		/* No match, pick any matching drum */
-		for(size_t b = 0; b < bank_count; b++) {
-			SS_SoundBank *bank = banks[b];
-			for(size_t i = 0; i < bank->preset_count; i++) {
-				SS_BasicPreset *p = &bank->presets[i];
-				if(p->program == program && ss_preset_is_drum(p)) {
-					return p;
-				}
-			}
-		}
-
-		/* No match, pick the first drum preset, preferring GM/GS */
-		for(size_t b = 0; b < bank_count; b++) {
-			SS_SoundBank *bank = banks[b];
-			for(size_t i = 0; i < bank->preset_count; i++) {
-				SS_BasicPreset *p = &bank->presets[i];
-				if(p->is_gm_gs_drum) {
-					return p;
-				}
-			}
-		}
-
-		for(size_t b = 0; b < bank_count; b++) {
-			SS_SoundBank *bank = banks[b];
-			for(size_t i = 0; i < bank->preset_count; i++) {
-				SS_BasicPreset *p = &bank->presets[i];
-				if(ss_preset_is_drum(p)) {
-					return p;
-				}
-			}
-		}
-	}
-
-	if(xgDrums) {
-		for(size_t b = 0; b < bank_count; b++) {
-			SS_SoundBank *bank = banks[b];
-			for(size_t i = 0; i < bank->preset_count; i++) {
-				SS_BasicPreset *p = &bank->presets[i];
-				if(p->program == program && ss_preset_is_xg_drum(p)) {
-					return p;
-				}
-			}
-		}
-
-		/* No match, pick any matching drum */
-		for(size_t b = 0; b < bank_count; b++) {
-			SS_SoundBank *bank = banks[b];
-			for(size_t i = 0; i < bank->preset_count; i++) {
-				SS_BasicPreset *p = &bank->presets[i];
-				if(p->program == program && ss_preset_is_drum(p)) {
-					return p;
-				}
-			}
-		}
-
-		/* Pick any drums, preferring XG */
-		for(size_t b = 0; b < bank_count; b++) {
-			SS_SoundBank *bank = banks[b];
-			for(size_t i = 0; i < bank->preset_count; i++) {
-				SS_BasicPreset *p = &bank->presets[i];
-				if(ss_preset_is_xg_drum(p)) {
-					return p;
-				}
-			}
-		}
-
-		for(size_t b = 0; b < bank_count; b++) {
-			SS_SoundBank *bank = banks[b];
-			for(size_t i = 0; i < bank->preset_count; i++) {
-				SS_BasicPreset *p = &bank->presets[i];
-				if(ss_preset_is_drum(p)) {
-					return p;
-				}
-			}
-		}
-	}
-
-	SS_SoundBankMatch *matches = NULL;
-	size_t match_count = 0;
-	size_t allocated_match_count = 0;
-
-	for(size_t b = 0; b < bank_count; b++) {
-		SS_SoundBank *bank = banks[b];
-		uint8_t bank_offset_msb = bank_offsets[b] >> 8;
-		uint8_t bank_offset_lsb = bank_offsets[b] & 0xff;
-		for(size_t i = 0; i < bank->preset_count; i++) {
-			SS_BasicPreset *p = &bank->presets[i];
-			if(p->program == program && !ss_preset_is_drum(p)) {
-				size_t new_match_count = match_count + 1;
-				if(new_match_count > allocated_match_count) {
-					allocated_match_count = allocated_match_count ? allocated_match_count * 2 : 16;
-					SS_SoundBankMatch *new_matches = (SS_SoundBankMatch *)realloc(matches, allocated_match_count * sizeof(SS_SoundBankMatch));
-					if(!new_matches) {
-						free(matches);
-						return NULL;
-					}
-					matches = new_matches;
-				}
-				if(new_match_count < allocated_match_count) {
-					size_t idx = match_count++;
-					matches[idx].preset = p;
-					matches[idx].bank_offset_msb = bank_offset_msb;
-					matches[idx].bank_offset_lsb = bank_offset_lsb;
-				}
-			}
-		}
-	}
-
-	/* No matches, return the first available preset */
-	if(match_count < 1) {
-		free(matches);
-		return bank_count ? &banks[0]->presets[0] : NULL;
-	}
-
-	match = NULL;
-	if(isXG) {
-		for(size_t i = 0; i < match_count; i++) {
-			SS_BasicPreset *p = matches[i].preset;
-			const unsigned int bank_offset_lsb = matches[i].bank_offset_lsb;
-			if((p->bank_lsb + bank_offset_lsb) == bank_lsb) {
-				match = p;
-				break;
-			}
-		}
-	} else {
-		for(size_t i = 0; i < match_count; i++) {
-			SS_BasicPreset *p = matches[i].preset;
-			const unsigned int bank_offset_msb = matches[i].bank_offset_msb;
-			if((p->bank_msb + bank_offset_msb) == bank_msb) {
-				match = p;
-				break;
-			}
-		}
-	}
-
-	if(match) {
-		free(matches);
-		return match;
-	}
-
-	/* Special XG case: 64 on LSB can't default to 64 MSB.
-	 * Testcase: Cybergate.mid
-	 * Selects 64 LSB on warm pad, on DLSbyXG.dls it gets replaced with Bird 2 SFX
-	 *
-	 * Extra case: Bank lsb 126 on Chrono_Trigger_-_To_Far_Away_Times.mid
-	 */
-	if((bank_lsb != 64 && bank_lsb != 126) || !isXG) {
-		const unsigned int bank = bank_msb > bank_lsb ? bank_msb : bank_lsb;
-		/* Any matching bank. */
-		for(size_t i = 0; i < match_count; i++) {
-			SS_BasicPreset *p = matches[i].preset;
-			const unsigned int bank_offset_msb = matches[i].bank_offset_msb;
-			const unsigned int bank_offset_lsb = matches[i].bank_offset_lsb;
-			if((p->bank_lsb + bank_offset_lsb) == bank || (p->bank_msb + bank_offset_msb) == bank) {
-				free(matches);
-				return p;
-			}
-		}
-	}
-
-	/* Return the first match */
-	match = matches[0].preset;
-	free(matches);
-
-	return match;
-}
-
-/**
+	count = selectable_dedup_sort(list, count);
+	SS_BasicPreset *r = select_patch_core(list, count, program, bank_msb, bank_lsb,
+	                                      midi_system, is_drum_channel, false);
+	free(list);
+	return r;
+}/**
  * Single bank helper for the above function.
  *
  * Capital tone fallback will fail seriously if using this to single
@@ -1221,28 +1165,6 @@ static inline bool fbank_channel_match(const SS_FilteredBank *fb, int target_cha
 	       target_channel < fb->minimum_channel + fb->channel_count;
 }
 
-/* Upstream MIDIPatchTools.compare: GM/GS drums last, then program, MSB, LSB. */
-static int compare_patches_ts(const void *a, const void *b) {
-	SS_BasicPreset *aa = *(SS_BasicPreset **)a;
-	SS_BasicPreset *bb = *(SS_BasicPreset **)b;
-	if(aa->is_gm_gs_drum && !bb->is_gm_gs_drum) return 1;
-	if(!aa->is_gm_gs_drum && bb->is_gm_gs_drum) return -1;
-	if(aa->program != bb->program) return (int)aa->program - (int)bb->program;
-	if(aa->bank_msb != bb->bank_msb) return (int)aa->bank_msb - (int)bb->bank_msb;
-	return (int)aa->bank_lsb - (int)bb->bank_lsb;
-}
-
-/* Upstream MIDIPatchTools.matches: drum kits are told apart by program/MSB/LSB
- * and the GM/GS drum flag; melodic presets ignore the drum flag. */
-static bool patch_matches(const SS_BasicPreset *p, uint8_t program, uint16_t msb,
-                          uint16_t lsb, bool is_gm_gs_drum) {
-	if(p->program != program || p->bank_msb != msb || p->bank_lsb != lsb)
-		return false;
-	if(is_gm_gs_drum || p->is_gm_gs_drum)
-		return p->is_gm_gs_drum == is_gm_gs_drum;
-	return true;
-}
-
 SS_BasicPreset *ss_filtered_banks_find_preset(SS_FilteredBank *const *fbanks,
                                               size_t fbank_count,
                                               int target_channel,
@@ -1251,29 +1173,12 @@ SS_BasicPreset *ss_filtered_banks_find_preset(SS_FilteredBank *const *fbanks,
                                               uint16_t bank_lsb,
                                               int midi_system,
                                               bool is_drum_channel) {
-	const bool isXG = midi_system == SS_SYSTEM_XG;
-	const bool isGM2 = midi_system == SS_SYSTEM_GM2;
-
-	/* GM/GS drums requested under XG are forced to the XG drum bank. */
-	if(is_drum_channel && isXG) {
-		is_drum_channel = false;
-		bank_lsb = 0;
-		bank_msb = isGM2 ? 120 : 127;
-	}
-	const bool xgDrums = ss_bank_msb_is_xg_drum(bank_msb) && isXG;
-	const bool channel10 = target_channel >= 0 && (target_channel % 16) == 9;
-	/* XG SFX kits stay melodic on an exact match, but channel 10 keeps drums. */
-	const bool xgDrumFallback = xgDrums || (channel10 && isXG && bank_msb == 126);
-
-	/* Build the selectable preset list exactly like upstream
-	 * SoundBankManager.generatePresetList: every preset visible to the channel,
-	 * deduplicated by patch identity (first bank wins), sorted by compare(). */
 	size_t cap = 0;
 	for(size_t b = 0; b < fbank_count; b++)
 		if(fbank_channel_match(fbanks[b], target_channel))
 			cap += fbanks[b]->preset_count;
 	if(cap == 0) return NULL;
-	SS_BasicPreset **list = (SS_BasicPreset **)malloc(cap * sizeof(*list));
+	SelectablePreset *list = (SelectablePreset *)malloc(cap * sizeof(*list));
 	if(!list) return NULL;
 	size_t count = 0;
 	for(size_t b = 0; b < fbank_count; b++) {
@@ -1281,131 +1186,18 @@ SS_BasicPreset *ss_filtered_banks_find_preset(SS_FilteredBank *const *fbanks,
 		if(!fbank_channel_match(fb, target_channel)) continue;
 		for(size_t i = 0; i < fb->preset_count; i++) {
 			SS_BasicPreset *p = &fb->presets[i];
-			bool dup = false;
-			for(size_t k = 0; k < count; k++) {
-				const SS_BasicPreset *q = list[k];
-				if(q->program == p->program && q->bank_msb == p->bank_msb &&
-				   q->bank_lsb == p->bank_lsb &&
-				   q->is_gm_gs_drum == p->is_gm_gs_drum) {
-					dup = true;
-					break;
-				}
-			}
-			if(!dup) list[count++] = p;
+			list[count].p = p;
+			list[count].msb = p->bank_msb;
+			list[count].lsb = p->bank_lsb;
+			count++;
 		}
 	}
-	qsort(list, count, sizeof(*list), &compare_patches_ts);
-
-	SS_BasicPreset *result = NULL;
-
-	/* Exact match; melodic "MT" presets on bank 127 only count as XG drums
-	 * when the preset declares itself a drum. */
-	for(size_t i = 0; i < count; i++) {
-		SS_BasicPreset *p = list[i];
-		if(patch_matches(p, program, bank_msb, bank_lsb, is_drum_channel)) {
-			if(!xgDrums || ss_preset_is_xg_drum(p)) {
-				result = p;
-			}
-			break;
-		}
-	}
-	if(result) { free(list); return result; }
-
-	if(is_drum_channel) {
-		/* GM/GS drums: program + LSB, then program alone. */
-		for(size_t i = 0; i < count && !result; i++) {
-			SS_BasicPreset *p = list[i];
-			if(p->is_gm_gs_drum && p->program == program && p->bank_lsb == bank_lsb)
-				result = p;
-		}
-		for(size_t i = 0; i < count && !result; i++) {
-			SS_BasicPreset *p = list[i];
-			if(p->is_gm_gs_drum && p->program == program) result = p;
-		}
-		/* Any matching drum, GS/XG-safe below program 49 (or a GM2 kit). */
-		for(size_t i = 0; i < count && !result; i++) {
-			SS_BasicPreset *p = list[i];
-			if(ss_preset_is_drum(p) && p->program == program &&
-			   (program < 49 || p->bank_msb == 120))
-				result = p;
-		}
-		/* Any drum, preferring GM/GS, then any preset. */
-		if(!result) {
-			for(size_t i = 0; i < count && !result; i++)
-				if(list[i]->is_gm_gs_drum) result = list[i];
-		}
-		if(!result) {
-			for(size_t i = 0; i < count && !result; i++)
-				if(ss_preset_is_drum(list[i])) result = list[i];
-		}
-		if(!result) result = list[0];
-		free(list);
-		return result;
-	}
-
-	if(xgDrumFallback) {
-		/* XG drum kit with the same program. */
-		for(size_t i = 0; i < count && !result; i++) {
-			SS_BasicPreset *p = list[i];
-			if(p->program == program && ss_preset_is_xg_drum(p)) result = p;
-		}
-		/* Any matching drum; program 49+ diverges GS/XG (GM2 excepted). */
-		if(!result) {
-			for(size_t i = 0; i < count; i++) {
-				SS_BasicPreset *p = list[i];
-				if(ss_preset_is_drum(p) && p->program == program) {
-					if(isGM2 || p->program < 49) result = p;
-					break;
-				}
-			}
-		}
-		/* Any drums preferring XG, then any drum, then any preset. */
-		if(!result) {
-			for(size_t i = 0; i < count && !result; i++)
-				if(ss_preset_is_xg_drum(list[i])) result = list[i];
-		}
-		if(!result) {
-			for(size_t i = 0; i < count && !result; i++)
-				if(ss_preset_is_drum(list[i])) result = list[i];
-		}
-		if(!result) result = list[0];
-		free(list);
-		return result;
-	}
-
-	/* Melodic preset: matching program, non-drum. */
-	SS_BasicPreset **mel = (SS_BasicPreset **)malloc(count * sizeof(*mel));
-	size_t mel_count = 0;
-	if(mel) {
-		for(size_t i = 0; i < count; i++)
-			if(list[i]->program == program && !ss_preset_is_drum(list[i]))
-				mel[mel_count++] = list[i];
-	}
-	if(mel_count == 0) {
-		result = list[0];
-		free(mel);
-		free(list);
-		return result;
-	}
-	if(!isXG) {
-		for(size_t i = 0; i < mel_count && !result; i++)
-			if(mel[i]->bank_msb == 0 && mel[i]->bank_lsb == bank_lsb) result = mel[i];
-	}
-	if(!result) {
-		for(size_t i = 0; i < mel_count && !result; i++) {
-			if(isXG ? mel[i]->bank_lsb == bank_lsb : mel[i]->bank_msb == bank_msb)
-				result = mel[i];
-		}
-	}
-	if(!result && (bank_lsb != 64 || !isXG)) {
-		const uint16_t bank = bank_msb > bank_lsb ? bank_msb : bank_lsb;
-		for(size_t i = 0; i < mel_count && !result; i++)
-			if(mel[i]->bank_lsb == bank || mel[i]->bank_msb == bank) result = mel[i];
-	}
-	if(!result) result = mel[0];
-	free(mel);
+	count = selectable_dedup_sort(list, count);
+	const bool channel10 = target_channel >= 0 && (target_channel % 16) == 9;
+	SS_BasicPreset *r = select_patch_core(list, count, program, bank_msb, bank_lsb,
+	                                      midi_system, is_drum_channel, channel10);
 	free(list);
-	return result;
+	return r;
 }static int compare_presets(const void *a, const void *b) {
 	SS_BasicPreset *aa = (SS_BasicPreset *)a;
 	SS_BasicPreset *bb = (SS_BasicPreset *)b;
