@@ -342,9 +342,20 @@ void ss_sysex_roland(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 
 								case 0x15: {
 									/* This is the Use for Drum Part sysex (multiple drums) */
-									mch->midi_params.drum_map = data;
-									const bool is_drums = data > 0; /* If set to other than 0, is a drum channel */
-									mch->drum_channel = is_drums;
+									{
+										const uint8_t previous = mch->midi_params.drum_map;
+										mch->midi_params.drum_map = data;
+										const bool is_drums = data > 0; /* If set to other than 0, is a drum channel */
+										/* GS resets to the default kit on any map change, but not when the
+										 * map and drum state are unchanged. */
+										if(mch->system_params.preset_lock ||
+										   (data == previous && is_drums == mch->drum_channel))
+											break;
+										mch->bank_msb = 0;
+										mch->bank_lsb = 0;
+										mch->drum_channel = is_drums;
+										ss_channel_program_change(mch, 0);
+									}
 									break;
 								}
 
