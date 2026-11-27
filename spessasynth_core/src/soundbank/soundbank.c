@@ -577,13 +577,29 @@ void ss_synthesis_data_free_array(SS_SynthesisData *data, size_t count) {
 	free(data);
 }
 
-/* Returns true if two modulators are identical (same sources, dest, transform type).
- * Does not compare transform_amount — used for SF2 spec §9.5 summing. */
+/* Two custom curves are identical only if their points match (upstream
+ * CustomCurve.isIdentical); NULL (built-in curve) matches only NULL. */
+static bool curves_identical(const SS_CustomCurve *a, const SS_CustomCurve *b) {
+	if(a == b) return true;
+	if(!a || !b) return false;
+	if(a->count != b->count) return false;
+	for(size_t i = 0; i < a->count; i++)
+		if(a->points[i].x != b->points[i].x || a->points[i].y != b->points[i].y)
+			return false;
+	return true;
+}
+
+/* Returns true if two modulators are identical (same sources, dest, transform
+ * type, and custom-curve points). Does not compare transform_amount — used for
+ * SF2 spec §9.5 summing. Upstream ModulatorSource.isIdentical compares the
+ * curve points, so modulators with different custom curves are not summed. */
 bool ss_modulator_is_identical(const SS_Modulator *a, const SS_Modulator *b) {
 	return a->source_enum == b->source_enum &&
 	       a->amount_source_enum == b->amount_source_enum &&
 	       a->dest_enum == b->dest_enum &&
-	       a->transform_type == b->transform_type;
+	       a->transform_type == b->transform_type &&
+	       curves_identical(a->primary_curve, b->primary_curve) &&
+	       curves_identical(a->amount_curve, b->amount_curve);
 }
 
 /*
