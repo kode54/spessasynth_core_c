@@ -70,6 +70,22 @@ void ss_gs_fo_damp_pole(SS_GSFirstOrder *f, double pole) {
 	const double k = gain, zero = scale, p = gain * scale;
 	ss_gs_fo_set(f, (k * (1 + zero)) / (1 + p), (k * (zero - 1)) / (1 + p), (1 - p) / (1 + p));
 }
+void ss_gs_fo_analog(SS_GSFirstOrder *f, double gain, double scale, double product) {
+	ss_gs_fo_set(f, (gain * (1 + scale)) / (1 + product),
+		(gain * (scale - 1)) / (1 + product), (1 - product) / (1 + product));
+}
+void ss_gs_fo_low_shelf(SS_GSFirstOrder *f, double freq, double gainDb) {
+	const double w = prewarp(freq, f->sr);
+	const double g = pow(10.0, gainDb / 20.0);
+	if(g >= 1) ss_gs_fo_analog(f, 1, w, w / g);
+	else ss_gs_fo_analog(f, 1, w * g, w);
+}
+void ss_gs_fo_high_shelf(SS_GSFirstOrder *f, double freq, double gainDb) {
+	const double w = prewarp(freq, f->sr);
+	const double g = pow(10.0, gainDb / 20.0);
+	if(g >= 1) ss_gs_fo_analog(f, g, w, w * g);
+	else ss_gs_fo_analog(f, g, w / g, w);
+}
 float ss_gs_fo_process(SS_GSFirstOrder *f, float x) {
 	double y = f->b0 * x + f->b1 * f->x1 + f->a1 * f->y1;
 	if(fabs(y) < FLUSH) y = 0;

@@ -1,38 +1,78 @@
 /**
  * stereo_eq.c
- * StereoEQ (0x0100) — four-band stereo equalizer.
- *
- * Port of upstream effects/insertion/stereo_eq.ts.
+ * StereoEQ (0x0100) — the Sound Canvas VA 4-band stereo equalizer. Port of
+ * upstream effects/gs/implementation/dsp/effects/equalizer.ts: each channel
+ * runs a low and high shelf (the "EQ" box) and two constant-Q peaking bands.
+ * Parameters: 1 low frequency (200/400 Hz), 2 low gain, 3 high frequency
+ * (4k/8k), 4 high gain, 5-7 mid 1 frequency/Q/gain, 8-10 mid 2, 20 level.
+ * EFX control source 1 modulates the level.
  */
 
 #include "insertion_internal.h"
+#include "../gs_dsp.h"
+#include "efx_dsp.h"
 
-/* ═══════════════════════════════════════════════════════════════════════════
- * 2.  StereoEQ (0x0100)
- * ═══════════════════════════════════════════════════════════════════════════ */
+/* The real hardware shelf corners (the low shelves sit above their labels). */
+#define LOW_200 224.5
+#define LOW_400 425.0
+#define HIGH_4K 3969.0
+#define HIGH_8K 8012.0
 
 typedef struct {
 	SS_InsertionProcessor base;
 	double sample_rate;
-	double level;
-	double low_freq, low_gain;
-	double hi_freq, hi_gain;
-	double m1_freq, m1_gain;
-	int m1_q_idx;
-	double m2_freq, m2_gain;
-	int m2_q_idx;
-	SS_Biquad low_c, m1_c, m2_c, hi_c;
-	SS_BiquadState low_l, low_r, m1_l, m1_r, m2_l, m2_r, hi_l, hi_r;
+	uint8_t parameters[20];
+	int8_t control[2];
+	SS_GSFirstOrder lowL, highL, lowR, highR;
+	SS_EFXPeaking mid1L, mid1R, mid2L, mid2R;
+	double gain;
 } SS_StereoEQFX;
 
-static const float EQ_Q_TABLE[5] = { 0.5, 1.0, 2.0, 4.0, 9.0 };
+static const uint8_t SEQ_DEFAULTS[20] = {
+	0x01, 0x45, 0x01, 0x34, 0x48, 0x00, 0x48, 0x38, 0x00, 0x38,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x7f
+};
+
+static int seq_controlled(const SS_StereoEQFX *e, int source, int parameter) {
+	int v = (int)e->parameters[parameter] + (int)e->control[source];
+	if(v < 0) v = 0;
+	if(v > 127) v = 127;
+	return v;
+}
 
 static void seq_update(SS_StereoEQFX *e) {
-	double fs = e->sample_rate;
-	ss_compute_low_shelf(&e->low_c, e->low_freq, e->low_gain * 0.5, fs);
-	ss_compute_peaking_eq(&e->m1_c, e->m1_freq, e->m1_gain, EQ_Q_TABLE[e->m1_q_idx], fs);
-	ss_compute_peaking_eq(&e->m2_c, e->m2_freq, e->m2_gain, EQ_Q_TABLE[e->m2_q_idx], fs);
-	ss_compute_high_shelf(&e->hi_c, e->hi_freq, e->hi_gain * 0.5, fs);
+	const uint8_t *p = e->parameters;
+	const double low = p[0] ? LOW_400 : LOW_200;
+	const double high = p[2] ? HIGH_8K : HIGH_4K;
+	const double lowGain = ss_efx_shelf_gain(p[1]);
+	const double highGain = ss_efx_shelf_gain(p[3]);
+	ss_gs_fo_low_shelf(&e->lowL, low, lowGain);
+	ss_gs_fo_high_shelf(&e->highL, high, highGain);
+	ss_gs_fo_low_shelf(&e->lowR, low, lowGain);
+	ss_gs_fo_high_shelf(&e->highR, high, highGain);
+	ss_efx_peaking_parameters(&e->mid1L, p[4], p[5], p[6]);
+	ss_efx_peaking_parameters(&e->mid1R, p[4], p[5], p[6]);
+	ss_efx_peaking_parameters(&e->mid2L, p[7], p[8], p[9]);
+	ss_efx_peaking_parameters(&e->mid2R, p[7], p[8], p[9]);
+	/* The EQ input has one more 127/128 than the output stage. */
+	e->gain = (ss_efx_level_gain(seq_controlled(e, 0, 19)) * SS_EFX_STAGE_GAIN * 127.0) / 128.0;
+}
+
+static void seq_clear(SS_StereoEQFX *e) {
+	ss_gs_fo_clear(&e->lowL); ss_gs_fo_clear(&e->highL);
+	ss_gs_fo_clear(&e->lowR); ss_gs_fo_clear(&e->highR);
+	ss_efx_peaking_clear(&e->mid1L); ss_efx_peaking_clear(&e->mid1R);
+	ss_efx_peaking_clear(&e->mid2L); ss_efx_peaking_clear(&e->mid2R);
+}
+
+static double seq_channel(SS_StereoEQFX *e, double x,
+                          SS_GSFirstOrder *low, SS_GSFirstOrder *high,
+                          SS_EFXPeaking *mid1, SS_EFXPeaking *mid2) {
+	x = ss_gs_fo_process(low, (float)x);
+	x = ss_gs_fo_process(high, (float)x);
+	x = ss_efx_peaking_process(mid1, x);
+	x = ss_efx_peaking_process(mid2, x);
+	return x;
 }
 
 static void seq_process(SS_InsertionProcessor *self,
@@ -41,23 +81,17 @@ static void seq_process(SS_InsertionProcessor *self,
                         float *oRev, float *oCho, float *oDel,
                         int start, int n) {
 	SS_StereoEQFX *e = (SS_StereoEQFX *)self;
-	double rev = self->send_level_to_reverb;
-	double cho = self->send_level_to_chorus;
-	double del = self->send_level_to_delay;
-	double level = e->level;
+	const double gain = e->gain;
+	const double rev = self->send_level_to_reverb;
+	const double cho = self->send_level_to_chorus;
+	const double del = self->send_level_to_delay;
 	for(int i = 0; i < n; i++) {
-		double sL = iL[i], sR = iR[i];
-		sL = ss_biquad_process(&e->low_c, &e->low_l, sL);
-		sR = ss_biquad_process(&e->low_c, &e->low_r, sR);
-		sL = ss_biquad_process(&e->m1_c, &e->m1_l, sL);
-		sR = ss_biquad_process(&e->m1_c, &e->m1_r, sR);
-		sL = ss_biquad_process(&e->m2_c, &e->m2_l, sL);
-		sR = ss_biquad_process(&e->m2_c, &e->m2_r, sR);
-		sL = ss_biquad_process(&e->hi_c, &e->hi_l, sL);
-		sR = ss_biquad_process(&e->hi_c, &e->hi_r, sR);
-		oL[start + i] = (float)((double)oL[start + i] + sL * level);
-		oR[start + i] = (float)((double)oR[start + i] + sR * level);
-		double mono = 0.5 * (sL + sR);
+		const double l = seq_channel(e, iL[i], &e->lowL, &e->highL, &e->mid1L, &e->mid2L) * gain;
+		const double r = seq_channel(e, iR[i], &e->lowR, &e->highR, &e->mid1R, &e->mid2R) * gain;
+		oL[start + i] = (float)((double)oL[start + i] + l);
+		oR[start + i] = (float)((double)oR[start + i] + r);
+		/* The sends take the processed output (after the level), mono. */
+		const double mono = (l + r) * 0.5;
 		if(oRev) oRev[i] = (float)((double)oRev[i] + mono * rev);
 		if(oCho) oCho[i] = (float)((double)oCho[i] + mono * cho);
 		if(oDel) oDel[i] = (float)((double)oDel[i] + mono * del);
@@ -66,92 +100,43 @@ static void seq_process(SS_InsertionProcessor *self,
 
 static void seq_set_param(SS_InsertionProcessor *self, int p, int v) {
 	SS_StereoEQFX *e = (SS_StereoEQFX *)self;
-	switch(p) {
-		case 0x03:
-			e->low_freq = v == 1 ? 400.0 : 200.0;
-			break;
-		case 0x04:
-			e->low_gain = (double)(v - 64);
-			break;
-		case 0x05:
-			e->hi_freq = v == 1 ? 8000.0 : 4000.0;
-			break;
-		case 0x06:
-			e->hi_gain = (double)(v - 64);
-			break;
-		case 0x07:
-			e->m1_freq = ss_ivc_eq_freq(v);
-			break;
-		case 0x08:
-			e->m1_q_idx = (v < 5 ? v : 1);
-			break;
-		case 0x09:
-			e->m1_gain = (double)(v - 64);
-			break;
-		case 0x0a:
-			e->m2_freq = ss_ivc_eq_freq(v);
-			break;
-		case 0x0b:
-			e->m2_q_idx = (v < 5 ? v : 1);
-			break;
-		case 0x0c:
-			e->m2_gain = (double)(v - 64);
-			break;
-		case 0x16:
-			e->level = (double)v / 127.0;
-			break;
-		default:
-			break;
-	}
+	/* EFX parameter 1 is 0x03 -> index 0. */
+	const int idx = p - 0x03;
+	if(idx < 0 || idx >= 20) return;
+	/* Switches and Q indices ignore out-of-range values, like the hardware. */
+	int limit = 127;
+	if(idx == 0 || idx == 2) limit = 1;
+	else if(idx == 5 || idx == 8) limit = 4;
+	if(v > limit || v < 0) return;
+	e->parameters[idx] = (uint8_t)v;
 	seq_update(e);
 }
 
 static void seq_reset(SS_InsertionProcessor *self) {
 	SS_StereoEQFX *e = (SS_StereoEQFX *)self;
-	e->level = 1.0;
-	e->low_freq = 400.0;
-	e->low_gain = 5.0;
-	e->hi_freq = 8000.0;
-	e->hi_gain = -12.0;
-	e->m1_freq = 1600.0;
-	e->m1_gain = 8.0;
-	e->m1_q_idx = 0;
-	e->m2_freq = 1000.0;
-	e->m2_gain = -8.0;
-	e->m2_q_idx = 0;
-	ss_biquad_zero(&e->low_l);
-	ss_biquad_zero(&e->low_r);
-	ss_biquad_zero(&e->m1_l);
-	ss_biquad_zero(&e->m1_r);
-	ss_biquad_zero(&e->m2_l);
-	ss_biquad_zero(&e->m2_r);
-	ss_biquad_zero(&e->hi_l);
-	ss_biquad_zero(&e->hi_r);
+	memcpy(e->parameters, SEQ_DEFAULTS, sizeof(SEQ_DEFAULTS));
+	seq_clear(e);
 	seq_update(e);
 }
-static void seq_free(SS_InsertionProcessor *self) {
-	free(self);
-}
+
+static void seq_free(SS_InsertionProcessor *self) { free(self); }
 
 SS_InsertionProcessor *ss_insertion_stereo_eq_create(uint32_t type, uint32_t sample_rate,
-                                uint32_t max_buf_size) {
-	(void)sample_rate;
+                                                     uint32_t max_buf_size) {
 	(void)max_buf_size;
-	SS_StereoEQFX *e = (SS_StereoEQFX *)calloc(1, sizeof(SS_StereoEQFX));
+	SS_StereoEQFX *e = (SS_StereoEQFX *)calloc(1, sizeof(*e));
 	if(!e) return NULL;
 	e->base.type = type;
-	e->base.send_level_to_reverb = 0;
-	e->base.send_level_to_chorus = 0;
-	e->base.send_level_to_delay = 0;
 	e->base.process = seq_process;
 	e->base.set_parameter = seq_set_param;
 	e->base.reset = seq_reset;
 	e->base.free = seq_free;
 	e->sample_rate = (double)sample_rate;
-	ss_biquad_identity(&e->low_c);
-	ss_biquad_identity(&e->m1_c);
-	ss_biquad_identity(&e->m2_c);
-	ss_biquad_identity(&e->hi_c);
+	const double sr = (double)sample_rate;
+	ss_gs_fo_init(&e->lowL, sr); ss_gs_fo_init(&e->highL, sr);
+	ss_gs_fo_init(&e->lowR, sr); ss_gs_fo_init(&e->highR, sr);
+	ss_efx_peaking_init(&e->mid1L, sr); ss_efx_peaking_init(&e->mid1R, sr);
+	ss_efx_peaking_init(&e->mid2L, sr); ss_efx_peaking_init(&e->mid2R, sr);
 	seq_reset(&e->base);
 	return &e->base;
 }

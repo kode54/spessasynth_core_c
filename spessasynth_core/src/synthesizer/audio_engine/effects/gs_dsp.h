@@ -37,6 +37,10 @@ void ss_gs_fo_off(SS_GSFirstOrder *f);
 void ss_gs_fo_highpass(SS_GSFirstOrder *f, double freq);
 void ss_gs_fo_lowpass(SS_GSFirstOrder *f, double freq, double gain);
 void ss_gs_fo_damp_pole(SS_GSFirstOrder *f, double pole);
+/* H(s) = gain (s + scale) / (s + gain*scale), bilinear at the host rate. */
+void ss_gs_fo_analog(SS_GSFirstOrder *f, double gain, double scale, double product);
+void ss_gs_fo_low_shelf(SS_GSFirstOrder *f, double freq, double gainDb);
+void ss_gs_fo_high_shelf(SS_GSFirstOrder *f, double freq, double gainDb);
 float ss_gs_fo_process(SS_GSFirstOrder *f, float x);
 void ss_gs_fo_clear(SS_GSFirstOrder *f);
 

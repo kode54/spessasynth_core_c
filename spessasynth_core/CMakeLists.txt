@@ -66,6 +66,7 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/insertion/convert.c
     src/synthesizer/audio_engine/effects/insertion/utils.c
     src/synthesizer/audio_engine/effects/insertion/thru.c
+    src/synthesizer/audio_engine/effects/insertion/efx_dsp.c
     src/synthesizer/audio_engine/effects/insertion/stereo_eq.c
     src/synthesizer/audio_engine/effects/insertion/phaser.c
     src/synthesizer/audio_engine/effects/insertion/auto_pan.c
