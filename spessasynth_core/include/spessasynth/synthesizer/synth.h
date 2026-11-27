@@ -80,6 +80,7 @@ typedef struct {
 
 typedef struct {
 	int resonance_cb;
+	int type; /* SFe filter type: 0 lowpass, 1 highpass, 2 bandpass, 3 peak, 4 notch */
 	double current_initial_fc; /* current smoothed cutoff, abs cents */
 	double last_target_cutoff;
 	double a0, a1, a2, a3, a4; /* biquad coefficients */
@@ -87,6 +88,7 @@ typedef struct {
 	double y1, y2; /* output history */
 	bool initialized;
 	double max_cutoff; /* Hz: sample_rate * 0.45 */
+	double smoothing_step; /* cents per block: 300 * 44100 / sample_rate */
 	uint32_t sample_rate;
 } SS_LowpassFilter;
 
