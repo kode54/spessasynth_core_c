@@ -410,6 +410,14 @@ void ss_channel_note_on_ex(SS_MIDIChannel *ch, int note, int vel, double time, b
 		voice->vib_lfo_start_time = time + ss_timecents_to_seconds(voice->modulated_generators[SS_GEN_DELAY_VIB_LFO]);
 		voice->mod_lfo_start_time = time + ss_timecents_to_seconds(voice->modulated_generators[SS_GEN_DELAY_MOD_LFO]);
 
+		/* LFO fade-in and start phase (SFe). -32768 fade is zero time. */
+		voice->vib_lfo_fade = ss_timecents_to_seconds(voice->modulated_generators[SS_GEN_FADE_VIB_LFO]);
+		voice->mod_lfo_fade = ss_timecents_to_seconds(voice->modulated_generators[SS_GEN_FADE_MOD_LFO]);
+		voice->vib_lfo_phase += (voice->modulated_generators[SS_GEN_VIB_LFO_START_PHASE] % 360) / 360.0;
+		if(voice->vib_lfo_phase >= 1.0) voice->vib_lfo_phase -= 1.0;
+		voice->mod_lfo_phase += (voice->modulated_generators[SS_GEN_MOD_LFO_START_PHASE] % 360) / 360.0;
+		if(voice->mod_lfo_phase >= 1.0) voice->mod_lfo_phase -= 1.0;
+
 		/* Modulate sample offsets (these are not real time) */
 		const signed long cursorStartOffset =
 		voice->modulated_generators[SS_GEN_START_ADDRS_OFFSET] +

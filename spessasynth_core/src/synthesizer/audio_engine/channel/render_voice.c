@@ -48,6 +48,20 @@ extern double ss_modulation_envelope_get_value(const SS_ModulationEnvelope *env,
 extern double ss_abs_cents_to_hz(int cents);
 extern double ss_centibel_attenuation_to_gain(double db);
 
+/* LFO value for a phase in [0,1). All waveforms are zero and rising at the
+ * default start phase of 0.25. 0 triangle, 1 saw, 2 sine, 3 square. */
+static double get_lfo_value(double phase, int waveform) {
+	if(waveform == 3)
+		return (phase >= 0.25 && phase < 0.75) ? 1.0 : -1.0;
+	if(waveform == 2)
+		return sin(6.283185307179586 * (phase - 0.25));
+	if(waveform == 1) {
+		const double p = phase + 0.25;
+		return 2.0 * (p >= 1.0 ? p - 1.0 : p) - 1.0;
+	}
+	return 1.0 - 4.0 * fabs(phase - 0.5);
+}
+
 bool ss_voice_render(SS_Voice *v,
                      const SS_MIDIChannel *ch,
                      double time_now,
@@ -147,23 +161,25 @@ bool ss_voice_render(SS_Voice *v,
 		}
 	}
 
-	/* Vibrato LFO (GS LFO1, XG LFO). Triangle wave; the matrix depths play
-	 * from note on, the patch depths wait for their delay. */
+	/* Vibrato LFO (GS LFO1, XG LFO). The matrix depths play from note on at
+	 * full strength; the patch depths wait for their delay and fade in. */
 	const double vib_start = v->vib_lfo_start_time;
 	const bool matrix_vib = matrix_active && matrix->lfo1_active;
 	const bool vib_started = time_now >= vib_start;
 	if(vib_started || matrix_vib) {
 		const int vib_pitch = v->modulated_generators[SS_GEN_VIB_LFO_TO_PITCH];
+		const int vib_vol = v->modulated_generators[SS_GEN_VIB_LFO_TO_VOLUME];
 		const int vib_filter_depth = v->modulated_generators[SS_GEN_VIB_LFO_TO_FILTER_FC];
 		const int vib_amplitude_depth = v->modulated_generators[SS_GEN_VIB_LFO_TO_AMPLITUDE];
-		if(matrix_vib || vib_pitch || vib_filter_depth || vib_amplitude_depth) {
+		if(matrix_vib || vib_pitch || vib_vol || vib_filter_depth || vib_amplitude_depth) {
 			double vib_freq = ss_abs_cents_to_hz(v->modulated_generators[SS_GEN_FREQ_VIB_LFO]);
 			if(matrix_active) vib_freq += mOut[mRow + SS_MTX_DST_LFO1_RATE];
 			if(vib_freq < 0.0) vib_freq = 0.0;
+			const int waveform = v->modulated_generators[SS_GEN_VIB_LFO_WAVEFORM];
 			double phase = v->vib_lfo_phase;
 			double lfo_val;
 			if(vib_started) {
-				lfo_val = 1.0 - 4.0 * fabs(phase - 0.5);
+				lfo_val = get_lfo_value(phase, waveform);
 				phase += (vib_freq * (double)sample_count) / (double)ch->synth->sample_rate;
 				if(phase >= 1.0) phase -= 1.0;
 				v->vib_lfo_phase = phase;
@@ -171,7 +187,7 @@ bool ss_voice_render(SS_Voice *v,
 				/* Still in the patch delay: run back from the start phase. */
 				double p = phase - vib_freq * (vib_start - time_now);
 				p -= floor(p);
-				lfo_val = 1.0 - 4.0 * fabs(p - 0.5);
+				lfo_val = get_lfo_value(p, waveform);
 			}
 			if(matrix_vib) {
 				cents += lfo_val * mOut[mRow + SS_MTX_DST_LFO1_PITCH];
@@ -181,10 +197,16 @@ bool ss_voice_render(SS_Voice *v,
 				else tremolo += lfo_val * a;
 			}
 			if(vib_started) {
+				/* Fade in (SFe); only the patch depths fade, not the matrix. */
+				if(v->vib_lfo_fade > 0.0) {
+					const double fade = (time_now - vib_start) / v->vib_lfo_fade;
+					if(fade < 1.0) lfo_val *= fade;
+				}
 				/* The modulation multiplier is folded into vib_pitch by
 				 * compute_modulator (mod-wheel modulator). */
 				cents += lfo_val * (double)vib_pitch;
 				lowpass_excursion += lfo_val * (double)vib_filter_depth;
+				volume_excursion_cb += -lfo_val * (double)vib_vol;
 				tremolo += lfo_val * ((double)vib_amplitude_depth / 1000.0);
 			}
 		}
@@ -203,17 +225,18 @@ bool ss_voice_render(SS_Voice *v,
 			double mod_freq = ss_abs_cents_to_hz(v->modulated_generators[SS_GEN_FREQ_MOD_LFO]);
 			if(matrix_active) mod_freq += mOut[mRow + SS_MTX_DST_LFO2_RATE];
 			if(mod_freq < 0.0) mod_freq = 0.0;
+			const int waveform = v->modulated_generators[SS_GEN_MOD_LFO_WAVEFORM];
 			double phase = v->mod_lfo_phase;
 			double lfo_val;
 			if(mod_started) {
-				lfo_val = 1.0 - 4.0 * fabs(phase - 0.5);
+				lfo_val = get_lfo_value(phase, waveform);
 				phase += (mod_freq * (double)sample_count) / (double)ch->synth->sample_rate;
 				if(phase >= 1.0) phase -= 1.0;
 				v->mod_lfo_phase = phase;
 			} else {
 				double p = phase - mod_freq * (mod_start - time_now);
 				p -= floor(p);
-				lfo_val = 1.0 - 4.0 * fabs(p - 0.5);
+				lfo_val = get_lfo_value(p, waveform);
 			}
 			if(matrix_mod) {
 				cents += lfo_val * mOut[mRow + SS_MTX_DST_LFO2_PITCH];
@@ -221,6 +244,11 @@ bool ss_voice_render(SS_Voice *v,
 				tremolo += lfo_val * mOut[mRow + SS_MTX_DST_LFO2_AMPLITUDE];
 			}
 			if(mod_started) {
+				/* Fade in (SFe); only the patch depths fade, not the matrix. */
+				if(v->mod_lfo_fade > 0.0) {
+					const double fade = (time_now - mod_start) / v->mod_lfo_fade;
+					if(fade < 1.0) lfo_val *= fade;
+				}
 				cents += lfo_val * (double)mod_pitch;
 				volume_excursion_cb += -lfo_val * (double)mod_vol;
 				lowpass_excursion += lfo_val * (double)mod_filter;

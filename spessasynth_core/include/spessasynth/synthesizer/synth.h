@@ -215,11 +215,13 @@ typedef struct SS_Voice {
 	int portamento_from_key; /* -1 = off */
 	double portamento_duration;
 
-	/* LFO triangle-wave phase accumulators [0,1), initialized to 0.25 */
+	/* LFO phase accumulators [0,1), initialized to 0.25 */
 	double vib_lfo_start_time;
 	double mod_lfo_start_time;
 	double vib_lfo_phase;
 	double mod_lfo_phase;
+	double vib_lfo_fade; /* depth fade-in seconds, 0 = none (SFe) */
+	double mod_lfo_fade;
 
 	int exclusive_class;
 

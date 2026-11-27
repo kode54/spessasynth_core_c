@@ -117,6 +117,8 @@ SS_Voice *ss_voice_create(SS_Processor *proc,
 	/* Match TypeScript Voice.setup(): vibLfoPhase = modLfoPhase = 0.25 */
 	v->vib_lfo_phase = 0.25f;
 	v->mod_lfo_phase = 0.25f;
+	v->vib_lfo_fade = 0.0;
+	v->mod_lfo_fade = 0.0;
 	v->reverb_send = 1.0f;
 	v->chorus_send = 1.0f;
 	v->delay_send = 1.0f;
