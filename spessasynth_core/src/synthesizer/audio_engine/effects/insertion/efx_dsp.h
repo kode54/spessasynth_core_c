@@ -56,6 +56,33 @@ double ss_efx_conversion(int value, int column);
 double ss_efx_lfo_rate(double hz);       /* quantize to the hardware phase step */
 double ss_efx_rate1(int value);          /* Rate1 column, 0.05-10 Hz */
 double ss_efx_rate2(int value);          /* Rate2 column, 0.05-6.4 Hz */
+double ss_efx_modulation_depth(int value); /* chorus swing in ms */
+double ss_efx_resonance_gain(int value); /* RESONANCES[value] / 128 */
+
+/* The phaser: per channel input + resonance feedback, a DC blocker and eight
+ * equal first-order all-pass sections; one LFO moves every pole. Call step
+ * once per sample, then process(channel, x). */
+#define SS_EFX_PHASER_SECTIONS 8
+#define SS_EFX_PHASER_CHANNELS 2
+typedef struct {
+	SS_GSLfo lfo;
+	double scale, feedback_fraction, coefficient;
+	double manual, sweep, depth, resonance;
+	int feedback_delay, history_length;
+	SS_GSFirstOrder dc[SS_EFX_PHASER_CHANNELS];
+	double states[SS_EFX_PHASER_CHANNELS * SS_EFX_PHASER_SECTIONS];
+	double *history;
+} SS_EFXPhaser;
+
+void ss_efx_phaser_init(SS_EFXPhaser *p, double sr);
+void ss_efx_phaser_free(SS_EFXPhaser *p);
+void ss_efx_phaser_set_manual(SS_EFXPhaser *p, int value);
+void ss_efx_phaser_set_rate(SS_EFXPhaser *p, double hz);
+void ss_efx_phaser_set_depth(SS_EFXPhaser *p, double depth);
+void ss_efx_phaser_set_resonance(SS_EFXPhaser *p, int value);
+void ss_efx_phaser_step(SS_EFXPhaser *p);
+double ss_efx_phaser_process(SS_EFXPhaser *p, int channel, double x);
+void ss_efx_phaser_clear(SS_EFXPhaser *p);
 
 /* Tremolo / auto pan: an LFO moving the gain of both channels, in phase
  * (tremolo) or against each other (auto pan). Call process once per sample,

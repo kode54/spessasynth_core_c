@@ -6,9 +6,12 @@
  */
 
 #include "insertion_internal.h"
+#include "../gs_dsp.h"
+#include "efx_dsp.h"
 
 /* ═══════════════════════════════════════════════════════════════════════════
- * 3.  Phaser (0x0120)
+ * 3.  Phaser (0x0120) — the legacy body below is kept for PhAutoWah, which
+ *     embeds it; the standalone type uses the SC-VA model further down.
  * ═══════════════════════════════════════════════════════════════════════════ */
 
 
@@ -158,11 +161,123 @@ void ss_phaser_init(SS_PhaserFX *e, uint32_t type, uint32_t sample_rate, bool ow
 	ss_phaser_reset(&e->base);
 }
 
+/* ── Standalone Phaser: the Sound Canvas VA model ────────────────────────── */
+/* Per channel phaser + dry -> EQ, one LFO for both channels. Parameters:
+ * 1 manual, 2 rate (Rate1), 3 depth, 4 resonance, 5 mix, 17 low gain,
+ * 18 high gain, 20 level. Control source 1 moves the manual, source 2 the
+ * rate. Port of upstream effects/gs/implementation/dsp/effects/phaser.ts. */
+
+#define PH_LOW_200 224.5
+#define PH_HIGH_4K 3969.0
+
+typedef struct {
+	SS_InsertionProcessor base;
+	double sample_rate;
+	uint8_t parameters[20];
+	int8_t control[2];
+	SS_EFXPhaser phaser;
+	SS_GSFirstOrder lowL, highL, lowR, highR;
+	double wet, gain;
+} SS_GSPhaserFX;
+
+static const uint8_t PH_DEFAULTS[20] = {
+	0x24, 0x10, 0x40, 0x10, 0x7f, 0x00, 0x00, 0x00, 0x00, 0x00,
+	0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x40, 0x00, 0x68
+};
+
+static int ph_controlled(const SS_GSPhaserFX *e, int source, int parameter) {
+	int v = (int)e->parameters[parameter] + (int)e->control[source];
+	if(v < 0) v = 0;
+	if(v > 127) v = 127;
+	return v;
+}
+
+static void ph_update(SS_GSPhaserFX *e) {
+	const uint8_t *p = e->parameters;
+	ss_efx_phaser_set_manual(&e->phaser, ph_controlled(e, 0, 0));
+	ss_efx_phaser_set_rate(&e->phaser, ss_efx_rate1(ph_controlled(e, 1, 1)));
+	/* The depth word is the chorus swing in ms over 16. */
+	ss_efx_phaser_set_depth(&e->phaser, ss_efx_modulation_depth(p[2]) / 16.0);
+	ss_efx_phaser_set_resonance(&e->phaser, p[3]);
+	/* The chain runs at 1/8 of the 127/128 input and comes out x8 the mix. */
+	e->wet = ss_efx_level_gain(p[4]) * (127.0 / 128.0);
+	const double lowGain = ss_efx_shelf_gain(p[16]);
+	const double highGain = ss_efx_shelf_gain(p[17]);
+	ss_gs_fo_low_shelf(&e->lowL, PH_LOW_200, lowGain);
+	ss_gs_fo_high_shelf(&e->highL, PH_HIGH_4K, highGain);
+	ss_gs_fo_low_shelf(&e->lowR, PH_LOW_200, lowGain);
+	ss_gs_fo_high_shelf(&e->highR, PH_HIGH_4K, highGain);
+	e->gain = ss_efx_level_gain(p[19]) * SS_EFX_STAGE_GAIN;
+}
+
+static void ph_clear(SS_GSPhaserFX *e) {
+	ss_efx_phaser_clear(&e->phaser);
+	ss_gs_fo_clear(&e->lowL); ss_gs_fo_clear(&e->highL);
+	ss_gs_fo_clear(&e->lowR); ss_gs_fo_clear(&e->highR);
+}
+
+static void ph_process(SS_InsertionProcessor *self,
+                       const float *iL, const float *iR,
+                       float *oL, float *oR,
+                       float *oRev, float *oCho, float *oDel,
+                       int start, int n) {
+	SS_GSPhaserFX *e = (SS_GSPhaserFX *)self;
+	const double wet = e->wet, gain = e->gain;
+	const double rev = self->send_level_to_reverb;
+	const double cho = self->send_level_to_chorus;
+	const double del = self->send_level_to_delay;
+	for(int i = 0; i < n; i++) {
+		ss_efx_phaser_step(&e->phaser);
+		const double l = iL[i], r = iR[i];
+		const double ol = ss_gs_fo_process(&e->highL,
+			ss_gs_fo_process(&e->lowL, (float)(l + wet * ss_efx_phaser_process(&e->phaser, 0, l)))) * gain;
+		const double or = ss_gs_fo_process(&e->highR,
+			ss_gs_fo_process(&e->lowR, (float)(r + wet * ss_efx_phaser_process(&e->phaser, 1, r)))) * gain;
+		oL[start + i] = (float)((double)oL[start + i] + ol);
+		oR[start + i] = (float)((double)oR[start + i] + or);
+		const double mono = (ol + or) * 0.5;
+		if(oRev) oRev[i] = (float)((double)oRev[i] + mono * rev);
+		if(oCho) oCho[i] = (float)((double)oCho[i] + mono * cho);
+		if(oDel) oDel[i] = (float)((double)oDel[i] + mono * del);
+	}
+}
+
+static void ph_set_param(SS_InsertionProcessor *self, int p, int v) {
+	SS_GSPhaserFX *e = (SS_GSPhaserFX *)self;
+	const int idx = p - 0x03;
+	if(idx < 0 || idx >= 20 || v < 0 || v > 127) return;
+	e->parameters[idx] = (uint8_t)v;
+	ph_update(e);
+}
+
+static void ph_reset(SS_InsertionProcessor *self) {
+	SS_GSPhaserFX *e = (SS_GSPhaserFX *)self;
+	memcpy(e->parameters, PH_DEFAULTS, sizeof(PH_DEFAULTS));
+	ph_clear(e);
+	ph_update(e);
+}
+
+static void ph_free(SS_InsertionProcessor *self) {
+	SS_GSPhaserFX *e = (SS_GSPhaserFX *)self;
+	ss_efx_phaser_free(&e->phaser);
+	free(e);
+}
+
 SS_InsertionProcessor *ss_insertion_phaser_create(uint32_t type, uint32_t sample_rate,
                                                   uint32_t max_buf_size) {
 	(void)max_buf_size;
-	SS_PhaserFX *e = (SS_PhaserFX *)calloc(1, sizeof(SS_PhaserFX));
+	SS_GSPhaserFX *e = (SS_GSPhaserFX *)calloc(1, sizeof(*e));
 	if(!e) return NULL;
-	ss_phaser_init(e, type, sample_rate, true);
+	e->base.type = type;
+	e->base.process = ph_process;
+	e->base.set_parameter = ph_set_param;
+	e->base.reset = ph_reset;
+	e->base.free = ph_free;
+	e->sample_rate = (double)sample_rate;
+	const double sr = (double)sample_rate;
+	ss_efx_phaser_init(&e->phaser, sr);
+	ss_gs_fo_init(&e->lowL, sr); ss_gs_fo_init(&e->highL, sr);
+	ss_gs_fo_init(&e->lowR, sr); ss_gs_fo_init(&e->highR, sr);
+	ph_reset(&e->base);
 	return &e->base;
 }
