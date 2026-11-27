@@ -727,9 +727,14 @@ size_t ss_preset_get_synthesis_data(const SS_BasicPreset *preset,
 			 * centibel high: -46 gives -18 truncated where the floor is -19.
 			 * The multiply is left as * 0.4 rather than * 4 / 10 because 0.4
 			 * is not exact in binary, and the floor of a value that ought to
-			 * be a whole number lands either side depending on the sign. */
-			sd->generators[SS_GEN_INITIAL_ATTENUATION] =
-			(int16_t)lround((double)sd->generators[SS_GEN_INITIAL_ATTENUATION] * 0.4);
+			 * be a whole number lands either side depending on the sign.
+			 *
+			 * SFe 4.0 banks already store true centibels (upstream applies the
+			 * 0.4 factor in the SF2 reader, fromSF2Attenuation), so only SF2/SF3
+			 * files need the correction here. */
+			if(preset->parent_bank && preset->parent_bank->version.major < 4)
+				sd->generators[SS_GEN_INITIAL_ATTENUATION] =
+				(int16_t)lround((double)sd->generators[SS_GEN_INITIAL_ATTENUATION] * 0.4);
 
 			/* Modulator list (SF2 spec §9.5):
 			 *  1. Inst zone mods
