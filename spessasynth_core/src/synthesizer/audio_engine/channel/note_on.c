@@ -363,7 +363,8 @@ void ss_channel_note_on_ex(SS_MIDIChannel *ch, int note, int vel, double time, b
 		voice->reverb_send = drum_reverb_send;
 		voice->chorus_send = drum_chorus_send;
 		voice->delay_send = drum_delay_send;
-		voice->gain *= drum_gain;
+		/* Upstream voiceGain = (level / 120)^2; drum_gain stores level / 120. */
+		voice->gain *= drum_gain * drum_gain;
 		voice->override_pan_active = pan_override_active;
 		if(pan_override_active) {
 			voice->override_pan = pan_override;
