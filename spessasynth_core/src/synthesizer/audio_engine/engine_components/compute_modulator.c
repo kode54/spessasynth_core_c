@@ -17,84 +17,76 @@
 #include "spessasynth/synthesizer/synth.h"
 #endif
 
-static const float EFFECT_MODULATOR_TRANSFORM_MULTIPLIER = 1000.0 / 200.0;
+/* ── Compute modulators (SFe 4.0 model) ──────────────────────────────────── */
 
-/* ── Compute modulators ──────────────────────────────────────────────────── */
-
-float ss_modcurve_get_value(int transform_type, SS_ModulatorCurveType curve_type, int index_0_to_16_383);
+#include "../../../soundbank/modulator_curve.h"
 
 /*
- * Evaluate the modulator source value.
- * For now, supports CC (direct), velocity, key, pressure, pitch wheel.
+ * Evaluate a modulator source value (SFe 4.0 §7.2 center-max mapping) and
+ * apply its curve. The 7-bit sources (CC, velocity, key, pressures) map
+ * through ss_source_value_7bit, the 14-bit ones (pitch wheel, ranges)
+ * through ss_source_value_14bit; CC sources use the MSB only.
  */
-
 static double get_source_value(const SS_MIDIChannel *ch, const SS_Voice *v,
-                               uint16_t source_enum) {
-	/* Decode packed source_enum:
-	 * bits 11-10: curve (0=linear, 1=concave, 2=convex, 3=switch)
-	 * bit 9: is_bipolar
-	 * bit 8: is_negative
-	 * bit 7: is_cc
-	 * bits 6-0: index
-	 */
+                               uint16_t source_enum,
+                               const SS_CustomCurve *custom_curve) {
 	bool is_cc = (source_enum & 0x80) != 0;
 	uint8_t idx = source_enum & 0x7F;
 	bool is_negative = (source_enum & 0x100) != 0;
 	bool is_bipolar = (source_enum & 0x200) != 0;
-	int curve = (source_enum >> 10) & 3;
+	int curve = (source_enum >> 10) & 0x3F;
 
-	int raw = 0;
+	int x;
 	if(is_cc) {
-		raw = ch->midi_controllers[idx];
+		x = ss_source_value_7bit(ch->midi_controllers[idx] >> 7);
 	} else {
 		switch(idx) {
-			case SS_MODSRC_NO_CONTROLLER:
-				raw = 16383;
-				break;
 			case SS_MODSRC_NOTE_ON_VELOCITY:
-				raw = v->velocity << 7;
+				x = ss_source_value_7bit(v->velocity);
 				break;
 			case SS_MODSRC_NOTE_ON_KEYNUM:
-				raw = v->target_key << 7;
+				x = ss_source_value_7bit(v->target_key);
 				break;
 			case SS_MODSRC_POLY_PRESSURE:
-				raw = v->pressure << 7;
+				x = ss_source_value_7bit(ch->poly_pressures[v->midi_note]);
 				break;
-			/* Explicitly caught by the default case below:
 			case SS_MODSRC_CHANNEL_PRESSURE:
-				raw = ch->midi_controllers[NON_CC_INDEX_OFFSET + SS_MODSRC_CHANNEL_PRESSURE];
-				break; */
-			case SS_MODSRC_PITCH_WHEEL:
-				raw = ch->per_note_pitch ? (int)ch->pitch_wheels[v->midi_note] : ch->midi_controllers[SS_MODSRC_PITCH_WHEEL + NON_CC_INDEX_OFFSET];
+				x = ss_source_value_7bit(ch->midi_controllers[NON_CC_INDEX_OFFSET + SS_MODSRC_CHANNEL_PRESSURE] >> 7);
 				break;
-			/* Also caught by the default case:
-			case SS_MODSRC_PITCH_WHEEL_RANGE:
-				raw = ch->midi_controllers[SS_MODSRC_PITCH_WHEEL_RANGE + NON_CC_INDEX_OFFSET];
-				break; */
+			case SS_MODSRC_PITCH_WHEEL: {
+				int pw = ch->per_note_pitch ? (int)ch->pitch_wheels[v->midi_note]
+				                            : ch->midi_controllers[NON_CC_INDEX_OFFSET + SS_MODSRC_PITCH_WHEEL];
+				x = ss_source_value_14bit(pw);
+				break;
+			}
+			case SS_MODSRC_PITCH_WHEEL_RANGE: {
+				/* Stored as range * 128 (1/128 semitone steps). */
+				int r = ch->midi_controllers[NON_CC_INDEX_OFFSET + SS_MODSRC_PITCH_WHEEL_RANGE];
+				if(r > 16383) r = 16383;
+				x = ss_source_value_14bit(r);
+				break;
+			}
+			case SS_MODSRC_MODULATION_DEPTH_RANGE: {
+				/* C stores modulation depth as cents/50 in this custom slot;
+				 * the source is full at 16 semitones (cents * 1.28 * 8). */
+				double cents = ch->custom_controllers[SS_CUSTOM_CTRL_MODULATION_MULTIPLIER] * 50.0;
+				int r = (int)round(cents * 1.28) * 8;
+				if(r > 16383) r = 16383;
+				x = ss_source_value_14bit(r);
+				break;
+			}
+			case SS_MODSRC_NO_CONTROLLER:
 			default:
-				if(idx + NON_CC_INDEX_OFFSET >= SS_MIDI_CONTROLLER_COUNT)
-					raw = 0;
-				else
-					raw = ch->midi_controllers[idx + NON_CC_INDEX_OFFSET];
+				/* No controller is the end of the range (exactly 1). */
+				x = 16384;
 				break;
 		}
 	}
 
-	if(raw < 0)
-		raw = 0;
-	else if(raw > 16383)
-		raw = 16383;
-
-	const int transform = (SS_ModulatorTransformType)((is_bipolar ? 2 : 0) | (is_negative ? 1 : 0));
-
-	return ss_modcurve_get_value(transform, (SS_ModulatorCurveType)curve, raw);
-}
-
-/* Wrap into int16 the way a JavaScript Int16Array store does, without relying
- * on implementation-defined narrowing. */
-static int16_t wrap_int16(int32_t value) {
-	uint16_t u = (uint16_t)((uint32_t)value & 0xFFFFu);
-	return u < 0x8000u ? (int16_t)u : (int16_t)((int32_t)u - 0x10000);
+	if(curve == SS_MODCURVE_CUSTOM && custom_curve)
+		return ss_custom_curve_value(custom_curve, x, is_bipolar, is_negative);
+	const int transform = (is_bipolar ? 2 : 0) | (is_negative ? 1 : 0);
+	return ss_modcurve_sfe_value(transform, curve, x);
 }
 
 /* Store a real into an int16 generator slot: truncate toward zero, as an
@@ -106,40 +98,44 @@ static int16_t store_int16(double value) {
 }
 
 /* The generators a voice's modulators are applied on top of: the voice's own,
- * plus the channel's generator offsets that NRPN writes populate.  Those
- * offsets were being maintained and then never read, so every NRPN generator
- * write was silently discarded.  Upstream copies into a fresh Int16Array and
- * adds, so the sum wraps at int16 rather than saturating. */
+ * plus the channel's generator offsets that NRPN writes populate. Upstream
+ * saturates the offset sum at int16 (a negative offset must not wrap -32768
+ * into a long envelope time). */
 static void resolve_base_generators(const SS_Voice *v, const SS_MIDIChannel *ch,
                                     int16_t *out) {
 	if(!ch->generator_offsets_enabled) {
 		memcpy(out, v->generators, SS_GEN_COUNT * sizeof(int16_t));
 		return;
 	}
-	for(int i = 0; i < SS_GEN_COUNT; i++)
-		out[i] = wrap_int16((int32_t)v->generators[i] + (int32_t)ch->generator_offsets[i]);
+	for(int i = 0; i < SS_GEN_COUNT; i++) {
+		int sum = (int)v->generators[i] + (int)ch->generator_offsets[i];
+		if(sum > 32767) sum = 32767;
+		if(sum < -32768) sum = -32768;
+		out[i] = (int16_t)sum;
+	}
 }
 
-/* Truncate toward zero and wrap into int16, as a JavaScript Int16Array store
- * does, for a value of any magnitude. */
-static int16_t to_int16_js(double value) {
-	if(!isfinite(value)) return 0;
-	double t = (value < 0.0) ? ceil(value) : floor(value);
-	/* fmod keeps the wrap well-defined for magnitudes past int32. */
-	t = fmod(t, 65536.0);
-	return wrap_int16((int32_t)t);
+/* The final value of a generator after its modulators (SFe 4.0 §7.1):
+ * sampleModes truncates and any value outside 0..4 becomes 0; initialFilterFc
+ * is left unclamped (only the final cutoff is limited); everything else clamps
+ * to its own limits. The result truncates into the int16 slot. */
+static int16_t final_generator_value(int gen, double sum) {
+	if(gen == SS_GEN_SAMPLE_MODES) {
+		int mode = (int)sum; /* trunc toward zero */
+		return (int16_t)((mode >= 0 && mode <= 4) ? mode : 0);
+	}
+	if(gen != SS_GEN_INITIAL_FILTER_FC) {
+		const SS_GeneratorLimit *lim = &SS_GENERATOR_LIMITS[gen];
+		if(sum > (double)lim->max) sum = (double)lim->max;
+		if(sum < (double)lim->min) sum = (double)lim->min;
+	}
+	return store_int16(sum);
 }
 
-/* Compute one modulator's own output and cache it on the modulator.  The cached
- * value is this modulator's contribution alone, never a running total: the
- * source-filtered path below sums the cached values of every modulator sharing
- * a destination, and a total stored here would be counted twice.
- *
- * It is cached truncated, because upstream caches it in an Int16Array.  That
- * makes the two recompute paths disagree by design: recomputing everything adds
- * each contribution whole, while the filtered path re-adds them after they have
- * each lost their fraction.  Caching the full value here instead left the
- * filtered path a fraction high per modulator on a shared destination. */
+/* Compute one modulator's own output and cache it on the modulator as a full
+ * float (upstream modulatorValues is a Float64Array). Both recompute paths sum
+ * these floats, so they agree. The cached value is this modulator's
+ * contribution alone, never a running total. */
 static double compute_one_modulator(SS_Voice *v, const SS_MIDIChannel *ch,
                                     SS_Modulator *m) {
 	if(!m->transform_amount) {
@@ -147,40 +143,15 @@ static double compute_one_modulator(SS_Voice *v, const SS_MIDIChannel *ch,
 		return 0.0f;
 	}
 
-	double src = get_source_value(ch, v, m->source_enum);
-	/* The amount source is evaluated even when it is "no controller".  That
-	 * source is raw 16383 against a table of 16384 steps, so it contributes
-	 * 0.99993896 rather than 1 -- upstream's own comment there calls it 1, but
-	 * its arithmetic does not.  Short-circuiting it to 1 here left every
-	 * modulated generator a hair high, and wherever the true product sits just
-	 * below an integer the truncation into the generator differs by one. */
-	double asrc = get_source_value(ch, v, m->amount_source_enum);
+	double src = get_source_value(ch, v, m->source_enum, m->primary_curve);
+	double asrc = get_source_value(ch, v, m->amount_source_enum, m->amount_curve);
 
-	/* Effect modulators: scale CC91/CC93 as in spessasynth */
-	double transform_amount = m->transform_amount;
-	if(m->is_effect_modulator && transform_amount <= 1000) {
-		transform_amount *= EFFECT_MODULATOR_TRANSFORM_MULTIPLIER;
-		if(transform_amount > 1000.0) transform_amount = 1000.0;
-	}
+	double val = src * asrc * m->transform_amount;
 
-	double val = src * asrc * transform_amount;
-
-	if(m->transform_type == SS_MODTRANS_ABSOLUTE) {
-		/* Abs value */
+	if(m->transform_type == SS_MODTRANS_ABSOLUTE)
 		val = fabs(val);
-	}
 
-	/* Default resonant modulator: track separately */
-	if(m->is_default_resonant_modulator) {
-		/* Half the gain, negates the filter */
-		v->resonance_offset = (val > 0) ? val / 2 : 0;
-	}
-
-	if(m->is_mod_wheel_modulator) {
-		val *= ch->custom_controllers[SS_CUSTOM_CTRL_MODULATION_MULTIPLIER];
-	}
-
-	m->current_value = (float)to_int16_js(val);
+	m->current_value = (float)val;
 	return val;
 }
 
@@ -212,36 +183,22 @@ void ss_voice_compute_modulators_for(SS_Voice *v, const SS_MIDIChannel *ch,
 	(void)time;
 
 	if(source_uses_cc < 0) {
-		/* Everything: lay down the base generators, then fold each modulator
-		 * into its destination in turn. */
-		resolve_base_generators(v, ch, v->modulated_generators);
-
-		v->resonance_offset = 0.0f;
+		/* Everything: sum the base generators and every modulator in floating
+		 * point, then clamp once per generator (SFe 4.0 §7.1). Only the final
+		 * sum saturates, so the order of the modulators never matters. */
+		int16_t base[SS_GEN_COUNT];
+		resolve_base_generators(v, ch, base);
+		double sums[SS_GEN_COUNT];
+		for(int g = 0; g < SS_GEN_COUNT; g++) sums[g] = (double)base[g];
 
 		for(size_t mi = 0; mi < v->modulator_count; mi++) {
 			SS_Modulator *m = &v->modulators[mi];
 			if(m->dest_enum >= SS_GEN_COUNT) continue;
-
-			const double val = compute_one_modulator(v, ch, m);
-			if(!m->transform_amount) continue;
-
-			/* Add in floating point and then truncate, rather than truncating
-			 * the contribution and adding an integer.  The fraction has to
-			 * meet the running total before it is dropped, or a destination
-			 * fed by several modulators drifts away from upstream. */
-			double sum = (double)v->modulated_generators[m->dest_enum] + val;
-			if(sum > 32767.0) sum = 32767.0;
-			if(sum < -32768.0) sum = -32768.0;
-			v->modulated_generators[m->dest_enum] = store_int16(sum);
+			sums[m->dest_enum] += compute_one_modulator(v, ch, m);
 		}
 
-		/* Apply generator-specific limits to all modulated generators.
-		 * Matches TypeScript computeModulators second pass (compute_modulator.ts lines 119-130).
-		 * This clamps base generator values (e.g. sustainVolEnv = -461 from preset+inst summing)
-		 * that were never touched by any modulator but still need to be in spec range. */
-		for(int g = 0; g < SS_GEN_COUNT; g++) {
-			v->modulated_generators[g] = ss_generator_clamp((SS_GeneratorType)g, v->modulated_generators[g]);
-		}
+		for(int g = 0; g < SS_GEN_COUNT; g++)
+			v->modulated_generators[g] = final_generator_value(g, sums[g]);
 		return;
 	}
 
@@ -271,12 +228,7 @@ void ss_voice_compute_modulators_for(SS_Voice *v, const SS_MIDIChannel *ch,
 			if(v->modulators[mj].dest_enum == dest)
 				out += (double)v->modulators[mj].current_value;
 
-		/* Clamp to the generator's own limits rather than to the int16 range:
-		 * this path never reaches the sweeping limit pass above. */
-		const SS_GeneratorLimit *lim = &SS_GENERATOR_LIMITS[dest];
-		if(out > (double)lim->max) out = (double)lim->max;
-		if(out < (double)lim->min) out = (double)lim->min;
-		v->modulated_generators[dest] = store_int16(out);
+		v->modulated_generators[dest] = final_generator_value(dest, out);
 	}
 }
 

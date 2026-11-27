@@ -11,6 +11,7 @@
 #include "spessasynth/soundbank/soundbank.h"
 #include "spessasynth/utils/indexed_byte_array.h"
 #endif
+#include "modulator_curve.h"
 
 /* ── Generator limits table ──────────────────────────────────────────────── */
 
@@ -155,144 +156,90 @@ SS_Modulator ss_modulator_copy(const SS_Modulator *src) {
 #define DEFAULT_ATTENUATION_MOD_AMOUNT 960
 #define DEFAULT_ATTENUATION_MOD_CURVE_TYPE SS_MODCURVE_CONCAVE
 
+/* SFe custom curves for the envelope-time controllers (CC 72/73/75). The x
+ * values are the center-max source values of the CC numbers; generated from
+ * upstream's ATTACK_TIME_CURVE / DECAY_RELEASE_TIME_CURVE point tables. */
+static const SS_CurvePoint ATTACK_TIME_POINTS[] = {
+	{ 0, 0 }, { 8192, 8192 }, { 8842, 8192 }, { 8972, 8260 }, { 9232, 8453 },
+	{ 9492, 8661 }, { 9882, 8988 }, { 10403, 9444 }, { 11183, 10149 },
+	{ 12223, 11112 }, { 13523, 12337 }, { 15344, 14075 }, { 16384, 15074 },
+};
+static const SS_CurvePoint DECAY_RELEASE_POINTS[] = {
+	{ 0, 0 }, { 6528, 7117 }, { 7424, 7758 }, { 8192, 8192 }, { 8322, 8265 },
+	{ 8452, 8356 }, { 8712, 8539 }, { 8972, 8724 }, { 9232, 8912 },
+	{ 9492, 9103 }, { 9752, 9295 }, { 10012, 9491 }, { 10273, 9688 },
+	{ 10533, 9889 }, { 10793, 10091 }, { 11053, 10296 }, { 11313, 10503 },
+	{ 11573, 10713 }, { 11833, 10925 }, { 12093, 11140 }, { 12353, 11357 },
+	{ 12613, 11577 }, { 12873, 11799 }, { 13133, 12024 }, { 13393, 12251 },
+	{ 13653, 12482 }, { 13913, 12715 }, { 14173, 12950 }, { 14434, 13189 },
+	{ 14694, 13431 }, { 14954, 13675 }, { 15214, 13922 }, { 15474, 14172 },
+	{ 15734, 14426 }, { 15994, 14682 }, { 16254, 14941 }, { 16384, 15074 },
+};
+static const SS_CustomCurve ATTACK_TIME_CURVE = {
+	ATTACK_TIME_POINTS, sizeof(ATTACK_TIME_POINTS) / sizeof(ATTACK_TIME_POINTS[0])
+};
+static const SS_CustomCurve DECAY_RELEASE_TIME_CURVE = {
+	DECAY_RELEASE_POINTS, sizeof(DECAY_RELEASE_POINTS) / sizeof(DECAY_RELEASE_POINTS[0])
+};
+
+/* Envelope-time modulator: bipolar CC through a custom curve, amount 9600. */
+#define ENV_MOD(cc, dest, curve) \
+	{ MODSRC(SS_MODCURVE_CUSTOM, true, false, true, (cc)), 0x0, (dest), 9600, 0, \
+	  0, false, false, false, (curve), NULL }
+
 const SS_Modulator SS_DEFAULT_MODULATORS[] = {
-	/* 1. Velocity -> Attenuation */
+	/* ── SoundFont 2 default modulators ── */
+	/* Velocity -> Attenuation */
 	MODULATOR(
-	MODSRC(
-	DEFAULT_ATTENUATION_MOD_CURVE_TYPE,
-	false,
-	true,
-	false,
-	SS_MODSRC_NOTE_ON_VELOCITY),
-	0x0,
-	SS_GEN_INITIAL_ATTENUATION,
-	DEFAULT_ATTENUATION_MOD_AMOUNT,
-	0),
+	MODSRC(DEFAULT_ATTENUATION_MOD_CURVE_TYPE, false, true, false, SS_MODSRC_NOTE_ON_VELOCITY),
+	0x0, SS_GEN_INITIAL_ATTENUATION, DEFAULT_ATTENUATION_MOD_AMOUNT, 0),
 
-	/* 2. Mod Wheel -> Vibrato */
-	MODULATOR(0x0081, 0x0, SS_GEN_VIB_LFO_TO_PITCH, 50, 0),
+	/* Mod Wheel -> Vibrato, scaled by the RPN 5 modulation depth range. */
+	MODULATOR(0x0081, 0x0011, SS_GEN_VIB_LFO_TO_PITCH, 1600, 0),
 
-	/* 3. Volume -> Attenuation */
+	/* Volume -> Attenuation */
 	MODULATOR(
-	MODSRC(
-	DEFAULT_ATTENUATION_MOD_CURVE_TYPE,
-	false,
-	true,
-	true,
-	SS_MIDCON_MAIN_VOLUME),
-	0x0,
-	SS_GEN_INITIAL_ATTENUATION,
-	DEFAULT_ATTENUATION_MOD_AMOUNT,
-	0),
+	MODSRC(DEFAULT_ATTENUATION_MOD_CURVE_TYPE, false, true, true, SS_MIDCON_MAIN_VOLUME),
+	0x0, SS_GEN_INITIAL_ATTENUATION, DEFAULT_ATTENUATION_MOD_AMOUNT, 0),
 
-	/* 4. Channel pressure -> Vibrato */
-	MODULATOR(0x000d, 0x0, SS_GEN_VIB_LFO_TO_PITCH, 50, 0),
-
-	/* 5. Pitch wheel -> Tuning */
+	/* Pitch wheel -> Tuning */
 	MODULATOR(0x020e, 0x0010, SS_GEN_FINE_TUNE, 12700, 0),
 
-	/* 6. Pan -> Pan */
-	/* Amount is 500, not 1000, see SpessaSynth#59 */
+	/* Pan -> Pan (amount 500, see SpessaSynth#59) */
 	MODULATOR(0x028a, 0x0, SS_GEN_PAN, 500, 0),
 
-	/* 7. Expression -> Attenuation */
+	/* Expression -> Attenuation */
 	MODULATOR(
-	MODSRC(
-	DEFAULT_ATTENUATION_MOD_CURVE_TYPE,
-	false,
-	true,
-	true,
-	SS_MIDCON_EXPRESSION),
-	0x0,
-	SS_GEN_INITIAL_ATTENUATION,
-	DEFAULT_ATTENUATION_MOD_AMOUNT,
-	0),
+	MODSRC(DEFAULT_ATTENUATION_MOD_CURVE_TYPE, false, true, true, SS_MIDCON_EXPRESSION),
+	0x0, SS_GEN_INITIAL_ATTENUATION, DEFAULT_ATTENUATION_MOD_AMOUNT, 0),
 
-	/* 8. Reverb effects to send */
-	MODULATOR(0x00db, 0x0, SS_GEN_REVERB_EFFECTS_SEND, 200, 0),
+	/* Reverb / chorus sends: the bank model uses the full 0-1000 range. */
+	MODULATOR(0x00db, 0x0, SS_GEN_REVERB_EFFECTS_SEND, 1000, 0),
+	MODULATOR(0x00dd, 0x0, SS_GEN_CHORUS_EFFECTS_SEND, 1000, 0),
 
-	/* 9. Chorus effects to send */
-	MODULATOR(0x00dd, 0x0, SS_GEN_CHORUS_EFFECTS_SEND, 200, 0),
+	/* ── SpessaSynth default modulators ── */
+	/* Envelope times (CC 73 attack, 75 decay, 72 release) via custom curves. */
+	ENV_MOD(SS_MIDCON_ATTACK_TIME, SS_GEN_ATTACK_VOL_ENV, &ATTACK_TIME_CURVE),
+	ENV_MOD(SS_MIDCON_DECAY_TIME, SS_GEN_DECAY_VOL_ENV, &DECAY_RELEASE_TIME_CURVE),
+	ENV_MOD(SS_MIDCON_RELEASE_TIME, SS_GEN_RELEASE_VOL_ENV, &DECAY_RELEASE_TIME_CURVE),
 
-	/* Now all the SpessaSynth default modulators! */
-	/* 1. Cc 73 (attack time) to volEnv attack */
+	/* CC 74 brightness -> filter cutoff */
 	MODULATOR(
-	MODSRC(
-	SS_MODCURVE_CONVEX,
-	true,
-	false,
-	true,
-	SS_MIDCON_ATTACK_TIME), /* Linear forward bipolar cc 72 */
-	0x0, /* No controller */
-	SS_GEN_ATTACK_VOL_ENV,
-	6000,
-	0),
+	MODSRC(SS_MODCURVE_LINEAR, true, false, true, SS_MIDCON_BRIGHTNESS),
+	0x0, SS_GEN_INITIAL_FILTER_FC, 4800, 0),
 
-	/* 2. Cc 72 (release time) to volEnv release */
-	MODULATOR(
-	MODSRC(
-	SS_MODCURVE_LINEAR,
-	true,
-	false,
-	true,
-	SS_MIDCON_RELEASE_TIME), /* Linear forward bipolar cc 72 */
-	0x0, /* No controller */
-	SS_GEN_RELEASE_VOL_ENV,
-	3600,
-	0),
+	/* CC 71 resonance -> filterQOffset (changes Q, not the level); only the
+	 * half past the center raises it (switch amount source). */
+	{ DEFAULT_RESONANT_MOD_SOURCE, DEFAULT_RESONANT_MOD_AMOUNT_SOURCE,
+	  SS_GEN_FILTER_Q_OFFSET, 250, 0, 0, false, false, false, NULL, NULL },
 
-	/* 3. Cc 75 (decay time) to vol env decay */
+	/* CC 67 soft pedal darkens the tone only. */
 	MODULATOR(
-	MODSRC(
-	SS_MODCURVE_LINEAR,
-	true,
-	false,
-	true,
-	SS_MIDCON_DECAY_TIME), /* Linear forward bipolar cc 75 */
-	0x0, /* No controller */
-	SS_GEN_DECAY_VOL_ENV,
-	3600,
-	0),
+	MODSRC(SS_MODCURVE_SWITCH, false, false, true, SS_MIDCON_SOFT_PEDAL),
+	0x0, SS_GEN_INITIAL_FILTER_FC, -1200, 0),
 
-	/* 4. Cc 74 (brightness) to filterFc */
-	MODULATOR(
-	MODSRC(
-	SS_MODCURVE_LINEAR,
-	true,
-	false,
-	true,
-	SS_MIDCON_BRIGHTNESS), /* Linear forwards bipolar cc 74 */
-	0x0, /* No controller */
-	SS_GEN_INITIAL_FILTER_FC,
-	9600,
-	0),
-
-	/* 5. Cc 71 (filter Q) to filter Q (default resonant modulator) */
-	MODULATOR(
-	DEFAULT_RESONANT_MOD_SOURCE,
-	0x0, /* No controller */
-	SS_GEN_INITIAL_FILTER_Q,
-	250,
-	0),
-
-	/* 6. Cc 67 (soft pedal) to filter fc
-	 *
-	 * Soft pedal darkens the tone and nothing else: upstream dropped the
-	 * companion soft-pedal-to-attenuation modulator and halved this amount
-	 * to -1200 in "More accurate default modulators".  The same commit
-	 * dropped a CC#8 balance-to-pan default, since neither SC-VA nor GS
-	 * supports CC#8. */
-	MODULATOR(
-	MODSRC(
-	SS_MODCURVE_SWITCH,
-	false,
-	false,
-	true,
-	SS_MIDCON_SOFT_PEDAL), /* Switch unipolar positive 67 */
-	0x0, /* No controller */
-	SS_GEN_INITIAL_FILTER_FC,
-	-1200,
-	0)
+	/* CC 94 variation depth -> variation (GS delay / XG variation) send. */
+	MODULATOR(0x00de, 0x0, SS_GEN_VARIATION_EFFECTS_SEND, 1000, 0)
 };
 
 const size_t SS_DEFAULT_MODULATOR_COUNT =
@@ -782,7 +729,7 @@ size_t ss_preset_get_synthesis_data(const SS_BasicPreset *preset,
 			 * is not exact in binary, and the floor of a value that ought to
 			 * be a whole number lands either side depending on the sign. */
 			sd->generators[SS_GEN_INITIAL_ATTENUATION] =
-			(int16_t)floor((double)sd->generators[SS_GEN_INITIAL_ATTENUATION] * 0.4);
+			(int16_t)lround((double)sd->generators[SS_GEN_INITIAL_ATTENUATION] * 0.4);
 
 			/* Modulator list (SF2 spec §9.5):
 			 *  1. Inst zone mods

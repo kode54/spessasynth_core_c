@@ -156,9 +156,13 @@ void ss_lowpass_filter_apply(SS_LowpassFilter *f,
 		f->current_initial_fc = (double)initial_fc;
 	}
 
-	/* The final cutoff for this calculation */
-	const double target_cutoff = f->current_initial_fc + fc_excursion;
-	const int mod_resonance = mod_gens[SS_GEN_INITIAL_FILTER_Q];
+	/* The final cutoff for this calculation, capped by maxFilterFc (SFe). */
+	double target_cutoff = f->current_initial_fc + fc_excursion;
+	const int max_fc = mod_gens[SS_GEN_MAX_FILTER_FC];
+	if(target_cutoff > (double)max_fc) target_cutoff = (double)max_fc;
+	/* filterQOffset changes the Q but not the level (SFe 4.0 §7.1.1); it can
+	 * push Q below SF2's minimum or above its maximum. */
+	const int mod_resonance = mod_gens[SS_GEN_INITIAL_FILTER_Q] + mod_gens[SS_GEN_FILTER_Q_OFFSET];
 
 	/* Note:
 	 * the check for initialFC is because of the filter optimization

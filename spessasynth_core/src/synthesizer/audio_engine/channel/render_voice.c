@@ -120,6 +120,9 @@ bool ss_voice_render(SS_Voice *v,
 	/* Gain generator (SFe), positive is louder. */
 	const int gain_cb = v->modulated_generators[SS_GEN_GAIN];
 	if(gain_cb) voice_gain *= ss_centibel_attenuation_to_gain(-gain_cb);
+	/* NOTE: the initialFilterQ resonance gain reduction (10^(-q/400)) lands
+	 * with the voice_filter port; the meltysynth biquad here already shapes
+	 * the resonance level, so adding it now would double-count. */
 
 	/* GS/XG controller matrix: precomputed outputs added directly. */
 	const SS_ControllerMatrix *matrix = ch ? &ch->matrix : NULL;
@@ -236,9 +239,6 @@ bool ss_voice_render(SS_Voice *v,
 		lowpass_excursion += mod_env * (double)mod_env_filter;
 		cents += mod_env * (double)mod_env_pitch;
 	}
-
-	/* Default resonant modulator: it does not affect the filter gain (neither XG nor GS did that) */
-	volume_excursion_cb -= v->resonance_offset;
 
 	/* ── Playback rate ────────────────────────────────────────────────── */
 	const double cents_total = (double)cents + (double)semitones * 100.0;

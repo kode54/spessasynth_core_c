@@ -413,7 +413,15 @@ SS_MODCURVE_LINEAR,                          \
 true,                                        \
 false,                                       \
 true,                                        \
-SS_MIDCON_FILTER_RESONANCE)) /* Linear forwards bipolar cc 74 */
+SS_MIDCON_FILTER_RESONANCE)) /* Linear forwards bipolar cc 71 */
+
+/* Only the half past the center raises the resonance (SFe switch source). */
+#define DEFAULT_RESONANT_MOD_AMOUNT_SOURCE (MODSRC( \
+SS_MODCURVE_SWITCH,                                 \
+false,                                              \
+false,                                              \
+true,                                               \
+SS_MIDCON_FILTER_RESONANCE)) /* Switch unipolar positive cc 71 */
 
 extern const SS_Modulator SS_DEFAULT_MODULATORS[];
 extern const size_t SS_DEFAULT_MODULATOR_COUNT;
