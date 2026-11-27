@@ -238,3 +238,50 @@ void xg_var_mono_reset_state(SS_XGDSPProgram *p) {
 	p->post_shelf_y = 0;
 	p->lfo_phase = 0;
 }
+
+/* ── Category-3 filter base ──────────────────────────────────────────────── */
+
+const uint8_t XG_VAR_FILTER_UNWRITTEN[6] = { 0x7e, 0x7f, 0x8c, 0x8e, 0x99, 0x9b };
+
+void xg_var_filter_push_hook(SS_XGDSPProgram *p, const uint8_t *list, int count, int offset) {
+	if(!p->push_enabled) return;
+	float *c = p->coefficients;
+	for(int i = offset; i < offset + count; i++) {
+		const int k = list[i];
+		switch(k) {
+			case 0x86: c[k] = (float)(c[k] * 0x1p-19); break;
+			case 0x87: c[k] = (float)(c[k] * 8.0); break;
+			case 0x7e:
+				p->wah_step = (int)trunc((double)xg_raw_coefficient(p, 0x7e) * p->rate_inverse * 16777216.0);
+				c[0xbf] = (float)(p->rate_inverse / 256.0);
+				break;
+			default: break;
+		}
+	}
+}
+
+/* ── Category-1 phaser base ──────────────────────────────────────────────── */
+
+const uint8_t XG_VAR_PHASER_UNWRITTEN[24] = {
+	0x79, 0x7a, 0x81, 0x88, 0x8b, 0x8c, 0x8f, 0x90, 0x93, 0x94, 0x97, 0x98,
+	0x9b, 0x9c, 0xa8, 0xab, 0xac, 0xaf, 0xb0, 0xb3, 0xb4, 0xb7, 0xb8, 0xbb
+};
+
+void xg_var_phaser_push_hook(SS_XGDSPProgram *p, const uint8_t *list, int count, int offset) {
+	if(!p->push_enabled) return;
+	float *c = p->coefficients;
+	for(int i = offset; i < offset + count; i++) {
+		const int k = list[i];
+		switch(k) {
+			case 0x82: case 0x9d: c[k] = (float)(c[k] * 8.0); break;
+			case 0x83: case 0x9e: c[k] = (float)(c[k] * 0x1p-19); break;
+			case 0x79:
+				p->sweep_step = (int)trunc((double)xg_raw_coefficient(p, 0x79) * p->rate_inverse * 4194304.0);
+				break;
+			case 0x9c:
+				p->sweep_offset = (int)trunc((double)xg_raw_coefficient(p, 0x9c) * 4194304.0);
+				break;
+			default: break;
+		}
+	}
+}

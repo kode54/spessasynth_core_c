@@ -37,6 +37,10 @@ static const SS_XGEffectEntry XG_VARIATION_MAP[] = {
 	{ 0x0901, ss_xg_er2_create, VAR_MEM },
 	{ 0x0a00, ss_xg_gate_reverb_create, VAR_MEM },
 	{ 0x0b00, ss_xg_reverse_gate_create, VAR_MEM },
+	/* Karaoke family (variation-only, category 3). */
+	{ 0x1400, ss_xg_karaoke1_create, VAR_MEM },
+	{ 0x1401, ss_xg_karaoke2_create, VAR_MEM },
+	{ 0x1402, ss_xg_karaoke3_create, VAR_MEM },
 	/* Thru. */
 	{ 0x4000, ss_xg_thru_create, 0 },
 	/* Distortion family (variation-only, category 2). */
@@ -55,6 +59,9 @@ static const SS_XGEffectEntry XG_VARIATION_MAP[] = {
 	{ 0x4300, cho_flanger1, CHO_MEM },
 	{ 0x4301, cho_flanger2, CHO_MEM },
 	{ 0x4308, cho_flanger3, CHO_MEM },
+	/* Phaser family (variation-only, category 1). */
+	{ 0x4800, ss_xg_phaser1_create, 0 },
+	{ 0x4808, ss_xg_phaser2_create, 0 },
 	/* Category-0 modulation family (variation-only). */
 	{ 0x4400, ss_xg_symphonic_create, VAR_MEM },
 	{ 0x4500, ss_xg_rotary_create, VAR_MEM },
@@ -62,6 +69,7 @@ static const SS_XGEffectEntry XG_VARIATION_MAP[] = {
 	{ 0x4700, ss_xg_auto_pan_create, VAR_MEM },
 	{ 0x4c00, ss_xg_three_band_eq_create, 0 },
 	{ 0x4d00, ss_xg_two_band_eq_create, 0 },
+	{ 0x4e00, ss_xg_auto_wah_create, 0 },
 };
 
 SS_XGEffectBlock *ss_xg_variation_block_new(double sample_rate, int max_buffer_size) {

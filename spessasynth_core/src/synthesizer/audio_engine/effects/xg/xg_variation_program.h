@@ -55,6 +55,14 @@ void xg_var_mix_output(SS_XGDSPProgram *p, const float *buffer, float *output_le
 void xg_var_mono_input_level(SS_XGDSPProgram *p);
 void xg_var_mono_reset_state(SS_XGDSPProgram *p);
 
+/* Category-3 filter base (XGFilterVariationProgram: auto wah, karaoke). */
+extern const uint8_t XG_VAR_FILTER_UNWRITTEN[6];
+void xg_var_filter_push_hook(SS_XGDSPProgram *p, const uint8_t *list, int count, int offset);
+
+/* Category-1 phaser base (XGPhaserBase). */
+extern const uint8_t XG_VAR_PHASER_UNWRITTEN[24];
+void xg_var_phaser_push_hook(SS_XGDSPProgram *p, const uint8_t *list, int count, int offset);
+
 #ifdef __cplusplus
 }
 #endif

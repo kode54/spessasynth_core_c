@@ -76,6 +76,14 @@ SS_XGEffectProcessor *ss_xg_distortion_create(double, int, float *, bool);
 SS_XGEffectProcessor *ss_xg_overdrive_create(double, int, float *, bool);
 SS_XGEffectProcessor *ss_xg_amp_sim_create(double, int, float *, bool);
 
+/* Category-3 filter + category-1 phaser programs (xg_filter_effects.c). */
+SS_XGEffectProcessor *ss_xg_karaoke1_create(double, int, float *, bool);
+SS_XGEffectProcessor *ss_xg_karaoke2_create(double, int, float *, bool);
+SS_XGEffectProcessor *ss_xg_karaoke3_create(double, int, float *, bool);
+SS_XGEffectProcessor *ss_xg_auto_wah_create(double, int, float *, bool);
+SS_XGEffectProcessor *ss_xg_phaser1_create(double, int, float *, bool);
+SS_XGEffectProcessor *ss_xg_phaser2_create(double, int, float *, bool);
+
 #ifdef __cplusplus
 }
 #endif

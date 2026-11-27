@@ -97,6 +97,8 @@ typedef struct SS_XGDSPProgram {
 	uint32_t lfo_phase;
 	int lfo_step, lfo_step2;
 	int lfo_offset1, lfo_offset2, lfo_offset3, lfo_offset4, lfo_offset5, lfo_offset6;
+	int wah_step; /* category 3 (auto wah/karaoke) LFO step */
+	int sweep_step, sweep_offset; /* category 1 (phaser) LFO step/offset */
 	void (*prepare_input)(struct SS_XGDSPProgram *p, const float *input_left,
 	                      const float *input_right, int sample_count, float gain);
 	void (*render)(struct SS_XGDSPProgram *p, float *output_left, float *output_right,
