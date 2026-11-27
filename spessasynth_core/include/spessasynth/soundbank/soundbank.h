@@ -252,6 +252,9 @@ typedef struct SS_SoundBank {
 	SS_Modulator *default_modulators;
 	size_t default_mod_count;
 	bool custom_default_modulators;
+	/* SFe custom curves (CURV); modulators reference these by pointer. */
+	struct SS_CustomCurve *custom_curves;
+	size_t custom_curve_count;
 	/* Info */
 	char name[257];
 	char sound_engine[257];

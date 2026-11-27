@@ -823,6 +823,11 @@ void ss_soundbank_free(SS_SoundBank *bank) {
 	free(bank->samples);
 	if(bank->custom_default_modulators)
 		free(bank->default_modulators);
+	if(bank->custom_curves) {
+		for(size_t i = 0; i < bank->custom_curve_count; i++)
+			free((void *)bank->custom_curves[i].points);
+		free(bank->custom_curves);
+	}
 	free(bank);
 }
 

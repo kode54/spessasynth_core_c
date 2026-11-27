@@ -24,6 +24,7 @@
 #include "spessasynth/soundbank/soundbank.h"
 #include "spessasynth/utils/file.h"
 #include "spessasynth/utils/riff_chunk.h"
+#include "modulator_curve.h"
 #endif
 
 /* ── Internal helpers ───────────────────────────────────────────────────── */
@@ -63,7 +64,43 @@ static bool illegal_mod_source(uint16_t se) {
 	}
 }
 
-static SS_Modulator read_modulator(SS_File *file) {
+/* SFe custom curves (CURV chunk, spec 5.4): a DWORD count, then per curve a
+ * 40-byte name, a WORD point count and that many (x:WORD, y:WORD) points.
+ * Modulators index this raw list; an invalid curve is left empty (count 0). */
+static SS_CustomCurve *read_curves(SS_File *file, size_t *out_count) {
+	*out_count = 0;
+	if(!file || ss_file_size(file) < 4) return NULL;
+	size_t count = ss_file_read_le(file, 0, 4);
+	if(count == 0) return NULL;
+	SS_CustomCurve *curves = (SS_CustomCurve *)calloc(count, sizeof(SS_CustomCurve));
+	if(!curves) return NULL;
+	size_t pos = 4;
+	for(size_t c = 0; c < count; c++) {
+		if(pos + 42 > ss_file_size(file)) break;
+		pos += 40; /* name */
+		size_t point_count = ss_file_read_le(file, pos, 2);
+		pos += 2;
+		if(pos + point_count * 4 > ss_file_size(file)) break;
+		SS_CurvePoint *points = (SS_CurvePoint *)malloc(point_count * sizeof(SS_CurvePoint));
+		if(!points) break;
+		for(size_t i = 0; i < point_count; i++) {
+			points[i].x = (int16_t)ss_file_read_le(file, pos, 2);
+			points[i].y = (int16_t)ss_file_read_le(file, pos + 2, 2);
+			pos += 4;
+		}
+		curves[c].points = points;
+		curves[c].count = point_count;
+	}
+	*out_count = count;
+	return curves;
+}
+
+#define SS_MOD_EXTENDED_FLAG 0x8000
+#define SS_XMOD_BYTE_SIZE 16
+
+static SS_Modulator read_modulator(SS_File *file, bool is_sfe,
+                                   const SS_CustomCurve *curves, size_t curve_count,
+                                   SS_File *ext_file, size_t *ext_record) {
 	SS_Modulator m;
 	memset(&m, 0, sizeof(m));
 	size_t pos = ss_file_tell(file);
@@ -71,7 +108,43 @@ static SS_Modulator read_modulator(SS_File *file) {
 	m.dest_enum = (uint16_t)ss_file_read_le(file, pos + 2, 2);
 	m.transform_amount = read_s16le(file, pos + 4);
 	m.amount_source_enum = (uint16_t)ss_file_read_le(file, pos + 6, 2);
-	m.transform_type = (uint16_t)ss_file_read_le(file, pos + 8, 2);
+	uint16_t transform_raw = (uint16_t)ss_file_read_le(file, pos + 8, 2);
+	/* SFe: bit 15 flags an extended record (custom curves); the transform is
+	 * the lower 15 bits. Elsewhere the whole word is the transform. */
+	const bool flagged = is_sfe && (transform_raw & SS_MOD_EXTENDED_FLAG) != 0;
+	m.transform_type = is_sfe ? (transform_raw & (uint16_t)~SS_MOD_EXTENDED_FLAG) : transform_raw;
+
+	/* Consume one extended record per flagged modulator, in order. */
+	uint32_t source_curve = 0, amount_curve = 0;
+	bool understood = true;
+	if(flagged) {
+		if(ext_file && ss_file_size(ext_file) >= (*ext_record + 1) * SS_XMOD_BYTE_SIZE) {
+			size_t rp = (*ext_record) * SS_XMOD_BYTE_SIZE;
+			source_curve = (uint32_t)ss_file_read_le(ext_file, rp, 4);
+			amount_curve = (uint32_t)ss_file_read_le(ext_file, rp + 4, 4);
+			understood = (ss_file_read_le(ext_file, rp + 8, 4) |
+			              ss_file_read_le(ext_file, rp + 12, 4)) == 0;
+		} else {
+			understood = false;
+		}
+		(*ext_record)++;
+	}
+	const bool uses_custom = ((m.source_enum >> 10) & 0x3F) == 4 ||
+	                         ((m.amount_source_enum >> 10) & 0x3F) == 4;
+	if(uses_custom && !flagged) understood = false;
+	if(understood) {
+		if(((m.source_enum >> 10) & 0x3F) == 4) {
+			if(source_curve < curve_count && curves[source_curve].count > 0)
+				m.primary_curve = &curves[source_curve];
+			else understood = false;
+		}
+		if(((m.amount_source_enum >> 10) & 0x3F) == 4) {
+			if(amount_curve < curve_count && curves[amount_curve].count > 0)
+				m.amount_curve = &curves[amount_curve];
+			else understood = false;
+		}
+	}
+	if(!understood) m.dest_enum = (uint16_t)SS_GEN_INVALID;
 
 	/* Mark effect modulators (CC91 reverb / CC93 chorus) */
 	/* source_enum bit 7 = is_cc, bits 6-0 = cc_index */
@@ -108,9 +181,13 @@ static SS_Modulator read_modulator(SS_File *file) {
 		m.transform_amount *= 32.0;
 	}
 
-	/* Ignore modulators with an illegal source or a destination beyond the
-	 * SF2 generator range (SFe destinations are not read from SF2 files). */
-	if(m.dest_enum > SS_GEN_END_OPER ||
+	/* Ignore modulators with an illegal source or an unknown destination.
+	 * SF2 files only know generators up to endOper; SFe files know the full
+	 * generator set (endOper itself is never a real destination). */
+	const bool dest_ok = is_sfe
+		? (m.dest_enum < SS_GEN_COUNT && m.dest_enum != SS_GEN_END_OPER)
+		: (m.dest_enum <= SS_GEN_END_OPER);
+	if(!dest_ok ||
 	   illegal_mod_source(m.source_enum) || illegal_mod_source(m.amount_source_enum))
 		m.dest_enum = (uint16_t)SS_GEN_INVALID;
 
@@ -264,6 +341,13 @@ SS_SoundBank *ss_soundfont_load(SS_File *main_file, bool riff64) {
 	else if(strncmp(type_id, "sfbk", 4) != 0 &&
 	        strncmp(type_id, "sfen", 4) != 0)
 		goto fail;
+	const bool is_sfe = strncmp(type_id, "sfen", 4) == 0;
+
+	/* SFe custom curves (CURV) and extended default-modulator records (XMOD). */
+	SS_RIFFChunk curv_c, xmod_c, dmod_c;
+	memset(&curv_c, 0, sizeof(SS_RIFFChunk));
+	memset(&xmod_c, 0, sizeof(SS_RIFFChunk));
+	memset(&dmod_c, 0, sizeof(SS_RIFFChunk));
 
 	/* ── INFO chunk ─────────────────────────────────────────────────────── */
 	if(!ss_riff_read_chunk(riff.file, &info_chunk, false, riff64)) goto fail;
@@ -291,17 +375,15 @@ SS_SoundBank *ss_soundfont_load(SS_File *main_file, bool riff64) {
 			bank->version.major = (uint16_t)ss_file_read_le(sub.file, 0, 2);
 			bank->version.minor = (uint16_t)ss_file_read_le(sub.file, 2, 2);
 		} else if(strcmp(sub.header, "DMOD") == 0) {
-			/* Custom default modulators */
-			size_t n_mods = ss_file_remaining(sub.file) / 10;
-			if(n_mods > 0) {
-				bank->default_modulators = (SS_Modulator *)malloc(n_mods * sizeof(SS_Modulator));
-				if(bank->default_modulators) {
-					for(size_t m = 0; m < n_mods; m++)
-						bank->default_modulators[m] = read_modulator(sub.file);
-					bank->default_mod_count = n_mods;
-					bank->custom_default_modulators = true;
-				}
-			}
+			/* Custom default modulators; read after the curves are known. */
+			dmod_c = sub;
+			sub.file = NULL;
+		} else if(strcmp(sub.header, "CURV") == 0) {
+			curv_c = sub;
+			sub.file = NULL;
+		} else if(strcmp(sub.header, "XMOD") == 0) {
+			xmod_c = sub;
+			sub.file = NULL;
 		} else if(strcmp(sub.header, "LIST") == 0) {
 			// possible xdta
 			char list_id[5];
@@ -318,6 +400,26 @@ SS_SoundBank *ss_soundfont_load(SS_File *main_file, bool riff64) {
 	}
 
 	ss_riff_close_chunk(&info_chunk);
+
+	/* SFe custom curves, then the default modulators (which may index them). */
+	size_t curve_count = 0;
+	SS_CustomCurve *curves = read_curves(curv_c.file, &curve_count);
+	bank->custom_curves = curves;
+	bank->custom_curve_count = curve_count;
+	if(dmod_c.file) {
+		size_t n_mods = ss_file_size(dmod_c.file) / 10;
+		if(n_mods > 0) {
+			bank->default_modulators = (SS_Modulator *)malloc(n_mods * sizeof(SS_Modulator));
+			if(bank->default_modulators) {
+				size_t ext_record = 0;
+				for(size_t m = 0; m < n_mods; m++)
+					bank->default_modulators[m] =
+						read_modulator(dmod_c.file, is_sfe, curves, curve_count, xmod_c.file, &ext_record);
+				bank->default_mod_count = n_mods;
+				bank->custom_default_modulators = true;
+			}
+		}
+	}
 
 	/* ── sdta chunk (sample data) ────────────────────────────────────────── */
 	if(!ss_riff_read_chunk(riff.file, &sdta, false, riff64)) goto fail;
@@ -436,8 +538,9 @@ SS_SoundBank *ss_soundfont_load(SS_File *main_file, bool riff64) {
 		free(igens);
 		goto fail;
 	}
+	size_t pmod_ext_record = 0;
 	for(size_t i = 0; i < pmod_count; i++)
-		pmods[i] = read_modulator(pmod_c.file);
+		pmods[i] = read_modulator(pmod_c.file, is_sfe, curves, curve_count, xpmod_c.file, &pmod_ext_record);
 
 	size_t imod_count = ss_file_size(imod_c.file) / 10;
 	SS_Modulator *imods = (SS_Modulator *)malloc((imod_count + 1) * sizeof(SS_Modulator));
@@ -447,8 +550,9 @@ SS_SoundBank *ss_soundfont_load(SS_File *main_file, bool riff64) {
 		free(pmods);
 		goto fail;
 	}
+	size_t imod_ext_record = 0;
 	for(size_t i = 0; i < imod_count; i++)
-		imods[i] = read_modulator(imod_c.file);
+		imods[i] = read_modulator(imod_c.file, is_sfe, curves, curve_count, ximod_c.file, &imod_ext_record);
 
 	/* ── Parse zone index arrays (pbag / ibag) ───────────────────────────── */
 	size_t pbag_count = ss_file_size(pbag_c.file) / 4;
@@ -886,6 +990,9 @@ SS_SoundBank *ss_soundfont_load(SS_File *main_file, bool riff64) {
 	ss_riff_close_chunk(&info_chunk);
 	ss_riff_close_chunk(&xdta);
 	ss_riff_close_chunk(&isfe);
+	ss_riff_close_chunk(&curv_c);
+	ss_riff_close_chunk(&xmod_c);
+	ss_riff_close_chunk(&dmod_c);
 	ss_riff_close_chunk(&sdta);
 	ss_riff_close_chunk(&pdta);
 
@@ -924,6 +1031,9 @@ fail:
 	ss_riff_close_chunk(&info_chunk);
 	ss_riff_close_chunk(&xdta);
 	ss_riff_close_chunk(&isfe);
+	ss_riff_close_chunk(&curv_c);
+	ss_riff_close_chunk(&xmod_c);
+	ss_riff_close_chunk(&dmod_c);
 	ss_riff_close_chunk(&sdta);
 	ss_riff_close_chunk(&pdta);
 
