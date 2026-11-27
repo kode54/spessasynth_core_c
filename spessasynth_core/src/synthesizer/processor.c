@@ -497,6 +497,27 @@ static void xg_mix_system(SS_XGEffectBlock *b, float *out_left, float *out_right
 	}
 }
 
+/* Insertion-assigned parts route their reverb/chorus sends globally from the
+ * processed output (raw CC91/CC93), not per-voice in renderVoice. */
+static void xg_route_insertion_sends(SS_Processor *proc, const SS_MIDIChannel *ch,
+                                     const float *wet_l, const float *wet_r, int n) {
+	const double rev_send = proc->system_params.reverb_gain *
+		((ch->midi_controllers[SS_MIDCON_REVERB_DEPTH] >> 7) / 127.0);
+	const double cho_send = proc->system_params.chorus_gain *
+		((ch->midi_controllers[SS_MIDCON_CHORUS_DEPTH] >> 7) / 127.0);
+	if(rev_send <= 0 && cho_send <= 0) return;
+	for(int i = 0; i < n; i++) {
+		if(rev_send > 0) {
+			proc->xg_reverb_input_l[i] += (float)(wet_l[i] * rev_send);
+			proc->xg_reverb_input_r[i] += (float)(wet_r[i] * rev_send);
+		}
+		if(cho_send > 0) {
+			proc->xg_chorus_input_l[i] += (float)(wet_l[i] * cho_send);
+			proc->xg_chorus_input_r[i] += (float)(wet_r[i] * cho_send);
+		}
+	}
+}
+
 /* The XG render path: stereo sends, per-part insertion units, variation
  * (insertion or system), dry level, then variation->chorus->reverb. */
 static void ss_processor_render_xg(SS_Processor *proc,
@@ -512,6 +533,30 @@ static void ss_processor_render_xg(SS_Processor *proc,
 
 	const double time_now = proc->current_time;
 	const bool fx = proc->system_params.effects_enabled;
+
+	/* Cache insertion assignment so renderVoice bypasses the per-voice sends
+	 * for these parts (their sends are routed globally below). */
+	if(fx) {
+		for(int i = 0; i < proc->channel_count; i++) {
+			SS_MIDIChannel *ch = proc->midi_channels[i];
+			if(ch) {
+				ch->midi_params.xg_insertion_assigned = false;
+				ch->midi_params.xg_insertion_number = -1;
+			}
+		}
+		for(int u = 0; u < SS_XG_INSERTION_COUNT; u++) {
+			int part = proc->xg_insertion[u]->part_number;
+			if(part >= 0 && part < proc->channel_count && proc->midi_channels[part]) {
+				proc->midi_channels[part]->midi_params.xg_insertion_assigned = true;
+				proc->midi_channels[part]->midi_params.xg_insertion_number = u;
+			}
+		}
+		if(proc->xg_variation_insertion) {
+			int part = proc->xg_variation->part_number;
+			if(part >= 0 && part < proc->channel_count && proc->midi_channels[part])
+				proc->midi_channels[part]->midi_params.xg_insertion_assigned = true;
+		}
+	}
 
 	/* Render voices. Insertion-assigned parts go to their unit's input; the
 	 * rest render dry (scaled by dry level when variation is system) while
@@ -541,6 +586,7 @@ static void ss_processor_render_xg(SS_Processor *proc,
 				out_left[j] += ins->output_left[j];
 				out_right[j] += ins->output_right[j];
 			}
+			xg_route_insertion_sends(proc, ch, ins->output_left, ins->output_right, n);
 		} else {
 			memset(proc->xg_dry_left, 0, sizeof(float) * n);
 			memset(proc->xg_dry_right, 0, sizeof(float) * n);
@@ -575,6 +621,7 @@ static void ss_processor_render_xg(SS_Processor *proc,
 				out_left[j] += v->output_left[j];
 				out_right[j] += v->output_right[j];
 			}
+			xg_route_insertion_sends(proc, proc->midi_channels[part], v->output_left, v->output_right, n);
 		}
 	} else {
 		/* Variation system feeds chorus and reverb, gated by its send levels
