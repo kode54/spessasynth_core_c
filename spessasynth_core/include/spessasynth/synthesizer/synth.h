@@ -159,8 +159,8 @@ typedef struct {
 	double gain; /* gain multiplier (default 1) */
 	uint8_t exclusive_class; /* exclusive class override (default 0 = off) */
 	uint8_t pan; /* pan 1-127 (64=center, 0=random), default 64 */
-	uint8_t filter_cutoff; /* filter cutoff frequency, default 64 */
-	uint8_t filter_resonance; /* filter resonance, default 0 */
+	int16_t filter_cutoff; /* GS drum filter cutoff NRPN 0x14; -1 = unset, use channel CC74 */
+	int16_t filter_resonance; /* GS drum filter resonance NRPN 0x15; -1 = unset, use channel CC71 */
 	double reverb_gain; /* reverb send multiplier (default 0) */
 	double chorus_gain; /* chorus send multiplier (default 1) */
 	double delay_gain; /* delay send multiplier (default 1) */
