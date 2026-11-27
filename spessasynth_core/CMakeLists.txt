@@ -66,6 +66,8 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/xg/xg_chorus.c
     src/synthesizer/audio_engine/effects/xg/xg_variation_program.c
     src/synthesizer/audio_engine/effects/xg/xg_delay.c
+    src/synthesizer/audio_engine/effects/xg/xg_tremolo.c
+    src/synthesizer/audio_engine/effects/xg/xg_modulation.c
     src/synthesizer/audio_engine/effects/xg/xg_variation.c
     src/synthesizer/audio_engine/effects/reverb/reverb.c
     src/synthesizer/audio_engine/effects/reverb/dattorro.c

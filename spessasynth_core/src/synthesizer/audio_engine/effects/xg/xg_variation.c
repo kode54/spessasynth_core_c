@@ -46,6 +46,12 @@ static const SS_XGEffectEntry XG_VARIATION_MAP[] = {
 	{ 0x4300, cho_flanger1, CHO_MEM },
 	{ 0x4301, cho_flanger2, CHO_MEM },
 	{ 0x4308, cho_flanger3, CHO_MEM },
+	/* Category-0 modulation family (variation-only). */
+	{ 0x4400, ss_xg_symphonic_create, VAR_MEM },
+	{ 0x4500, ss_xg_rotary_create, VAR_MEM },
+	{ 0x4600, ss_xg_tremolo_create, VAR_MEM },
+	{ 0x4700, ss_xg_auto_pan_create, VAR_MEM },
+	{ 0x4d00, ss_xg_two_band_eq_create, 0 },
 };
 
 SS_XGEffectBlock *ss_xg_variation_block_new(double sample_rate, int max_buffer_size) {

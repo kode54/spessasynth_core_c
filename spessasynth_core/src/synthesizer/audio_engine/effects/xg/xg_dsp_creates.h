@@ -57,6 +57,13 @@ SS_XGEffectProcessor *ss_xg_delay_lr_create(double, int, float *, bool);
 SS_XGEffectProcessor *ss_xg_echo_create(double, int, float *, bool);
 SS_XGEffectProcessor *ss_xg_cross_delay_create(double, int, float *, bool);
 
+/* Category-0 variation modulation programs (xg_tremolo.c, xg_modulation.c). */
+SS_XGEffectProcessor *ss_xg_tremolo_create(double, int, float *, bool);
+SS_XGEffectProcessor *ss_xg_auto_pan_create(double, int, float *, bool);
+SS_XGEffectProcessor *ss_xg_symphonic_create(double, int, float *, bool);
+SS_XGEffectProcessor *ss_xg_rotary_create(double, int, float *, bool);
+SS_XGEffectProcessor *ss_xg_two_band_eq_create(double, int, float *, bool);
+
 #ifdef __cplusplus
 }
 #endif
