@@ -91,6 +91,26 @@ function defaultSoundBank() {
     return FALLBACK_SF;
 }
 
+/*
+ * Per-system reference banks: the real XG bank (S-YXG50/MU80) for XG tests and
+ * the Sound Canvas VA bank for GS/GM2 tests, so the effects and drum routing
+ * are exercised against the instruments they were voiced for. Selected by the
+ * test's filename prefix; an explicit --sf overrides everything.
+ */
+const SYSTEM_SF = {
+    xg: "/usr/share/soundfonts/syxg80.sf4",
+    gs: "/usr/share/soundfonts/scva-v7.sf4",
+    gm2: "/usr/share/soundfonts/scva-v7.sf4"
+};
+function bankForTest(name, o) {
+    if (o.sfExplicit) return o.sf;
+    const m = name.match(/^(xg|gs|gm2)_/);
+    if (m && SYSTEM_SF[m[1]] && fsSync.existsSync(SYSTEM_SF[m[1]])) {
+        return SYSTEM_SF[m[1]];
+    }
+    return o.sf;
+}
+
 const DEFAULTS = {
     sf: defaultSoundBank(),
     midiDir: path.join(JS_REPO, "tests", "midi_file", "output", "midi"),
@@ -151,7 +171,7 @@ function parseArgs(argv) {
             return v;
         };
         switch (a) {
-            case "--sf": o.sf = path.resolve(value()); break;
+            case "--sf": o.sf = path.resolve(value()); o.sfExplicit = true; break;
             case "--out": o.out = path.resolve(value()); break;
             case "--filter": o.filter = value(); break;
             case "--rate": o.rate = Number(value()); break;
@@ -235,6 +255,7 @@ async function renderOne(o, midiPath, dirs) {
     const name = path.basename(midiPath, path.extname(midiPath));
     const cWav = path.join(dirs.c, `${name}.wav`);
     const jsWav = path.join(dirs.js, `${name}.wav`);
+    const sf = bankForTest(name, o);
 
     const shared = [
         "--rate", String(o.rate),
@@ -257,14 +278,14 @@ async function renderOne(o, midiPath, dirs) {
 
     const started = Date.now();
     const [cRes, jsRes] = await Promise.all([
-        run(C_RENDERER, [...shared, ...cOnly, o.sf, midiPath, cWav]),
+        run(C_RENDERER, [...shared, ...cOnly, sf, midiPath, cWav]),
         run(
             TSX,
             [
                 JS_RENDERER,
                 ...shared,
                 ...(o.verbose ? ["--verbose"] : []),
-                o.sf,
+                sf,
                 midiPath,
                 jsWav
             ],
