@@ -733,6 +733,11 @@ typedef struct SS_Processor {
 	float xg_chorus_input_r[SS_MAX_SOUND_CHUNK];
 	float xg_variation_input_l[SS_MAX_SOUND_CHUNK];
 	float xg_variation_input_r[SS_MAX_SOUND_CHUNK];
+	/* Per-channel dry mixdown (stereo): the voice renderer accumulates the
+	 * panned left/right separately here, then each side is scaled by the dry
+	 * level into the output. A single shared buffer would sum L+R to mono. */
+	float xg_dry_left[SS_MAX_SOUND_CHUNK];
+	float xg_dry_right[SS_MAX_SOUND_CHUNK];
 	bool xg_variation_insertion; /* variation connection: true insertion, false system */
 
 	float mix_buffer[SS_MAX_SOUND_CHUNK];

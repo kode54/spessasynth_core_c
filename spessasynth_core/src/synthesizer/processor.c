@@ -536,14 +536,15 @@ static void ss_processor_render_xg(SS_Processor *proc,
 				out_right[j] += ins->output_right[j];
 			}
 		} else {
-			memset(proc->mix_buffer, 0, sizeof(float) * n);
-			ss_channel_render(ch, time_now, proc->mix_buffer, proc->mix_buffer,
+			memset(proc->xg_dry_left, 0, sizeof(float) * n);
+			memset(proc->xg_dry_right, 0, sizeof(float) * n);
+			ss_channel_render(ch, time_now, proc->xg_dry_left, proc->xg_dry_right,
 			                  NULL, NULL, NULL, sample_count);
 			const double gain = (fx && !proc->xg_variation_insertion)
 				? ch->midi_params.dry_level / 127.0 : 1.0;
 			for(int j = 0; j < n; j++) {
-				out_left[j] += (float)(proc->mix_buffer[j] * gain);
-				out_right[j] += (float)(proc->mix_buffer[j] * gain);
+				out_left[j] += (float)(proc->xg_dry_left[j] * gain);
+				out_right[j] += (float)(proc->xg_dry_right[j] * gain);
 			}
 		}
 		proc->voice_count += (int)ch->voice_count;
