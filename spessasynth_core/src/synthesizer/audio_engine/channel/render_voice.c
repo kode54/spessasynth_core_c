@@ -319,6 +319,11 @@ bool ss_voice_render(SS_Voice *v,
 	double gain = v->volume_env.output_gain;
 	/* Compute the new value */
 	const bool env_active = ss_volume_envelope_process(&v->volume_env, sample_count, gain_target);
+	/* No delay/attack: start the first block at the peak, not ramping from silence. */
+	if(v->volume_env.starts_at_peak) {
+		gain = v->volume_env.output_gain;
+		v->volume_env.starts_at_peak = false;
+	}
 	/* Calculate increase */
 	const double gain_inc = (v->volume_env.output_gain - gain) / (double)sample_count;
 

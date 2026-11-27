@@ -113,6 +113,9 @@ void ss_volume_envelope_recalculate(SS_Voice *v,
 		/* This.attenuationCb = this.attenuationTarget; */
 		env->state = SS_VOLENV_HOLD;
 	}
+	/* No delay and no attack: the first block starts at the peak instead of
+	 * ramping up from silence (upstream volEnv.startsAtPeak). */
+	env->starts_at_peak = (env->attack_end == 0);
 }
 
 /* ── ss_volume_envelope_start_release ───────────────────────────────────── */

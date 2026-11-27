@@ -136,6 +136,7 @@ typedef struct {
 	uint64_t decay2_end;
 	bool entered_release;
 	bool can_end_on_silent_sustain;
+	bool starts_at_peak; /* no delay/attack: first block starts at peak, not silence */
 } SS_VolumeEnvelope;
 
 /* ── Modulation envelope ─────────────────────────────────────────────────── */
