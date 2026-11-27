@@ -385,8 +385,11 @@ bool ss_voice_render(SS_Voice *v,
 	if(ch && ch->synth && ch->synth->midi_params.system == SS_SYSTEM_XG &&
 	   !ch->midi_params.xg_insertion_assigned) {
 		SS_Processor *p = ch->synth;
+		/* Upstream sends the modulated generator (not the raw CC) times the
+		 * per-voice send gain. Chorus/variation sends are corrected when
+		 * those effects are ported. */
 		const double rev_send = p->system_params.reverb_gain *
-			((ch->midi_controllers[SS_MIDCON_REVERB_DEPTH] >> 7) / 127.0);
+			(v->modulated_generators[SS_GEN_REVERB_EFFECTS_SEND] / 1000.0) * v->reverb_send;
 		const double cho_send = p->system_params.chorus_gain *
 			((ch->midi_controllers[SS_MIDCON_CHORUS_DEPTH] >> 7) / 127.0);
 		const double var_send =
