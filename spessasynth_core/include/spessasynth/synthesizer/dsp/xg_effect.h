@@ -100,6 +100,9 @@ SS_XGEffectBlock *ss_xg_chorus_block_new(double sample_rate, int max_buffer_size
 /* The XG variation block (reverb/chorus/delay families; default DELAY L,C,R). */
 SS_XGEffectBlock *ss_xg_variation_block_new(double sample_rate, int max_buffer_size);
 
+/* The XG insertion block (EFFECT 2 list; default DISTORTION). */
+SS_XGEffectBlock *ss_xg_insertion_block_new(double sample_rate, int max_buffer_size);
+
 #ifdef __cplusplus
 }
 #endif

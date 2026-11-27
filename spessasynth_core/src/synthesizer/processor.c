@@ -169,8 +169,10 @@ SS_Processor *ss_processor_create(uint32_t sample_rate,
 	proc->xg_reverb = ss_xg_reverb_block_new((double)sample_rate, SS_MAX_SOUND_CHUNK);
 	proc->xg_chorus = ss_xg_chorus_block_new((double)sample_rate, SS_MAX_SOUND_CHUNK);
 	proc->xg_variation = ss_xg_variation_block_new((double)sample_rate, SS_MAX_SOUND_CHUNK);
-	for(int i = 0; i < SS_XG_INSERTION_COUNT; i++)
-		proc->xg_insertion[i] = ss_xg_block_new((double)sample_rate, SS_MAX_SOUND_CHUNK, true);
+	for(int i = 0; i < SS_XG_INSERTION_COUNT; i++) {
+		proc->xg_insertion[i] = ss_xg_insertion_block_new((double)sample_rate, SS_MAX_SOUND_CHUNK);
+		proc->xg_insertion[i]->part_number = 127;
+	}
 
 	/* Build the sinc kernel table once, before any voice can ask for it. */
 	ss_sinc_table_init();

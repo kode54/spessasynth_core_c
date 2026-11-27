@@ -93,6 +93,15 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 			case 0x0d: /* Reverb pan */
 				proc->xg_reverb->pan = data;
 				break;
+			case 0x02: case 0x03: case 0x04: case 0x05: case 0x06:
+			case 0x07: case 0x08: case 0x09: case 0x0a: case 0x0b: /* Reverb params 0-9 */
+				if(proc->xg_reverb->processor)
+					proc->xg_reverb->processor->set_parameter(proc->xg_reverb->processor, a3 - 0x02, data);
+				break;
+			case 0x10: case 0x11: case 0x12: case 0x13: case 0x14: case 0x15: /* Reverb params 10-15 */
+				if(proc->xg_reverb->processor)
+					proc->xg_reverb->processor->set_parameter(proc->xg_reverb->processor, a3 - 0x06, data);
+				break;
 			case 0x20: /* Chorus type */
 				if(len >= 8)
 					ss_xg_block_set_type(proc->xg_chorus, ((uint32_t)syx[6] << 8) | syx[7]);
@@ -105,6 +114,15 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 				break;
 			case 0x2e: /* Chorus send to reverb */
 				proc->xg_chorus->send_to_reverb = data;
+				break;
+			case 0x22: case 0x23: case 0x24: case 0x25: case 0x26:
+			case 0x27: case 0x28: case 0x29: case 0x2a: case 0x2b: /* Chorus params 0-9 */
+				if(proc->xg_chorus->processor)
+					proc->xg_chorus->processor->set_parameter(proc->xg_chorus->processor, a3 - 0x22, data);
+				break;
+			case 0x30: case 0x31: case 0x32: case 0x33: case 0x34: case 0x35: /* Chorus params 10-15 */
+				if(proc->xg_chorus->processor)
+					proc->xg_chorus->processor->set_parameter(proc->xg_chorus->processor, a3 - 0x26, data);
 				break;
 			case 0x40: /* Variation type */
 				if(len >= 8)
@@ -127,6 +145,16 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 				break;
 			case 0x5b: /* Variation part number */
 				proc->xg_variation->part_number = (int)data + channel_offset;
+				break;
+			case 0x42: case 0x44: case 0x46: case 0x48: case 0x4a:
+			case 0x4c: case 0x4e: case 0x50: case 0x52: case 0x54: /* Variation params 0-9 (14-bit) */
+				if(proc->xg_variation->processor && len >= 8)
+					proc->xg_variation->processor->set_parameter(proc->xg_variation->processor,
+						(a3 - 0x42) >> 1, ((int)data << 7) | syx[7]);
+				break;
+			case 0x70: case 0x71: case 0x72: case 0x73: case 0x74: case 0x75: /* Variation params 10-15 */
+				if(proc->xg_variation->processor)
+					proc->xg_variation->processor->set_parameter(proc->xg_variation->processor, a3 - 0x66, data);
 				break;
 			default:
 				break;
@@ -188,10 +216,33 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 				ss_channel_set_midi_parameter(mch, SS_CHANNEL_MIDI_ASSIGN_MODE,
 				                              (double)data);
 				break;
-			case 0x07: /* Part mode (0=normal, else=drum) */
-				mch->drum_channel = (data != 0);
-				ss_processor_event_emit(proc, SS_EVENT_DRUM_CHANGE, channel_idx, (int)mch->drum_channel, 0);
+			case 0x07: { /* Part mode (0=melodic, else=drum) */
+				bool is_drum = (data != 0);
+				if(proc->midi_params.system == SS_SYSTEM_XG) {
+					/* XG chooses drums by bank alone; channel 9 cannot go melodic. */
+					bool refuses = ((channel_idx % 16) == 9);
+					if(!is_drum && refuses) break;
+					mch->midi_params.drum_map = (uint8_t)data;
+					bool drums_before = mch->drum_channel;
+					if(is_drum) {
+						if(mch->bank_msb != 120 && mch->bank_msb != 127) {
+							mch->bank_msb = 127;
+							ss_channel_program_change(mch, mch->program);
+						}
+					} else if(!refuses) {
+						mch->bank_msb = 0;
+						ss_channel_program_change(mch, mch->program);
+					}
+					/* Switching to drums re-initializes the kit to program 0,
+					 * but not if it was already a drum part. */
+					if(is_drum && !drums_before)
+						ss_channel_program_change(mch, 0);
+				} else {
+					mch->drum_channel = is_drum;
+					ss_processor_event_emit(proc, SS_EVENT_DRUM_CHANGE, channel_idx, (int)mch->drum_channel, 0);
+				}
 				break;
+			}
 			case 0x08: /* Note shift (key shift) — ignore on drum channels */
 				ss_channel_set_midi_parameter(mch, SS_CHANNEL_MIDI_KEY_SHIFT, (double)((int)data - 64));
 				break;
