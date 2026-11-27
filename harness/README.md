@@ -21,7 +21,8 @@ node tools/make_probes.mjs # writes the single-mechanism probe MIDIs
 repo's own `spessasynth_core/build` directory is left untouched.
 
 The upstream repo needs its dependencies installed (`npm install` in
-`../../spessasynth_core`) and `tsx` on `PATH`.
+`../../spessasynth_core`). The harness runs that repo's pinned `tsx` from
+`node_modules/.bin`, falling back to `tsx` on `PATH`.
 
 ## Running
 

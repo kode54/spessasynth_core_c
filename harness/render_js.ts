@@ -159,6 +159,51 @@ SpessaLog.logFunctions = {
     groupEnd: () => undefined
 };
 
+/*
+ * EMIDI non-GM track filtering, mirroring the C port's midi_emidi.c.
+ * Upstream never had removeEMIDINonGMTracks (it was a local patch to an
+ * older checkout), so the harness carries the semantics itself: a file is
+ * EMIDI if any track uses CC 112-119; a track carrying CC 110 designations
+ * plays if any one of them names device 0 (General MIDI) or 127 (all
+ * cards), and is dropped otherwise. Undesignated tracks always play.
+ */
+function removeEMIDINonGMTracks(midi: BasicMIDI): BasicMIDI {
+    const isCC = (statusByte: number, data: Uint8Array, cc: number) =>
+        (statusByte & 0xf0) === 0xb0 && data.length >= 2 && data[0] === cc;
+    const hasEMIDI = midi.tracks.some((t) =>
+        t.events.some(
+            (e) =>
+                (e.statusByte & 0xf0) === 0xb0 &&
+                e.data.length >= 2 &&
+                e.data[0] >= 112 &&
+                e.data[0] <= 119
+        )
+    );
+    if (!hasEMIDI) {
+        return midi;
+    }
+    const kept = midi.tracks.filter((t) => {
+        let designated = false;
+        for (const e of t.events) {
+            if (!isCC(e.statusByte, e.data, 110)) {
+                continue;
+            }
+            if (e.data[1] === 0 || e.data[1] === 127) {
+                return true;
+            }
+            designated = true;
+        }
+        return !designated;
+    });
+    if (kept.length === midi.tracks.length) {
+        return midi;
+    }
+    midi.tracks = kept;
+    // Re-parse so duration, first note, ports and the timeline are rebuilt
+    // from the remaining tracks, the way the C filter flushes the file.
+    return BasicMIDI.fromArrayBuffer(midi.writeMIDI());
+}
+
 const bankBin = await fs.readFile(o.bankPath);
 const midiBin = await fs.readFile(o.midiPath);
 const soundBank = SoundBankLoader.fromArrayBuffer(
@@ -167,14 +212,14 @@ const soundBank = SoundBankLoader.fromArrayBuffer(
         bankBin.byteOffset + bankBin.byteLength
     ) as ArrayBuffer
 );
-const midi = BasicMIDI.fromArrayBuffer(
+let midi = BasicMIDI.fromArrayBuffer(
     midiBin.buffer.slice(
         midiBin.byteOffset,
         midiBin.byteOffset + midiBin.byteLength
     ) as ArrayBuffer
 );
 if (o.emidiFilter) {
-    midi.removeEMIDINonGMTracks();
+    midi = removeEMIDINonGMTracks(midi);
 }
 
 const synth = new SpessaSynthProcessor(o.rate, {
@@ -182,7 +227,6 @@ const synth = new SpessaSynthProcessor(o.rate, {
     maxBufferSize: o.block
 });
 synth.soundBankManager.addSoundBank(soundBank, "main");
-await synth.processorInitialized;
 synth.setSystemParameter("autoAllocateVoices", o.autoAllocate);
 synth.setSystemParameter("effectsEnabled", o.effects);
 synth.setSystemParameter("voiceCap", o.voiceCap);

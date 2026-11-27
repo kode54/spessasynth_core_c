@@ -5,7 +5,7 @@
  *   node harness/run.mjs [options] [midi files or directories...]
  *
  * With no positional arguments the upstream generated test corpus is used
- * (tests/midi_file/generated in the JS repo), falling back to the C repo's
+ * (tests/midi_file/output/midi in the JS repo), falling back to the C repo's
  * examples directory.
  */
 
@@ -23,6 +23,10 @@ const REPO = path.resolve(HERE, "..");
 const JS_REPO = path.resolve(REPO, "../spessasynth_core");
 const C_RENDERER = path.join(HERE, "build", "ss_render_c");
 const JS_RENDERER = path.join(HERE, "render_js.ts");
+/* tsx ships with the upstream repo's devDependencies; prefer that pinned
+ * copy over whatever is (or isn't) on PATH. */
+const LOCAL_TSX = path.join(JS_REPO, "node_modules", ".bin", "tsx");
+const TSX = fsSync.existsSync(LOCAL_TSX) ? LOCAL_TSX : "tsx";
 
 const MIDI_EXTENSIONS = new Set([
     ".mid",
@@ -56,11 +60,17 @@ const FALLBACK_SF = path.join(
 );
 
 /*
- * Same bank, same filename, different base directory per machine. The
- * capitalization is load-bearing on Linux and forgiven on macOS, so it is
- * written once here rather than per path.
+ * Same bank, different filename per machine. The capitalization is
+ * load-bearing on Linux and forgiven on macOS, so it is written once here
+ * rather than per path. The upDrums variant is preferred (it reproduces the
+ * macOS corpus scores exactly); the plain variant is the fallback where
+ * upDrums is not installed. The resolved bank is logged and stored in the
+ * summary, so runs against different variants are never silently compared.
  */
-const CORPUS_SF_NAME = "TyrolandGS30finalfixedupDrums.sf2";
+const CORPUS_SF_NAMES = [
+    "TyrolandGS30finalfixedupDrums.sf2",
+    "TyrolandGS30finalfixed.sf2"
+];
 const CORPUS_SF_DIRS = [
     "/Users/Shared/SoundFonts", // macOS development
     "/usr/share/soundfonts" // Linux
@@ -71,9 +81,11 @@ function defaultSoundBank() {
         return path.resolve(process.env.SPESSA_HARNESS_SF);
     }
     for (const dir of CORPUS_SF_DIRS) {
-        const candidate = path.join(dir, CORPUS_SF_NAME);
-        if (fsSync.existsSync(candidate)) {
-            return candidate;
+        for (const name of CORPUS_SF_NAMES) {
+            const candidate = path.join(dir, name);
+            if (fsSync.existsSync(candidate)) {
+                return candidate;
+            }
         }
     }
     return FALLBACK_SF;
@@ -81,7 +93,7 @@ function defaultSoundBank() {
 
 const DEFAULTS = {
     sf: defaultSoundBank(),
-    midiDir: path.join(JS_REPO, "tests", "midi_file", "generated"),
+    midiDir: path.join(JS_REPO, "tests", "midi_file", "output", "midi"),
     // Renders land in the repo, not /tmp: /tmp is a tmpfs here and a full
     // corpus run is about a gigabyte.  Both directories are gitignored.
     out: path.join(HERE, "corpus"),
@@ -105,9 +117,9 @@ function usage() {
 
   --sf PATH           sound bank to render with
                       (default: $SPESSA_HARNESS_SF, else ${DEFAULTS.sf})
-  --out DIR           output directory (default: harness/out)
+  --out DIR           output directory (default: harness/corpus)
   --filter SUBSTR     only render files whose name contains SUBSTR
-  --gen               run "npm run test:midi" in the JS repo first
+  --gen               run "npm run test:midi:generate" in the JS repo first
   --rate N            sample rate (default ${DEFAULTS.rate})
   --tail S            tail seconds after the song (default ${DEFAULTS.tail})
   --block N           render block size (default ${DEFAULTS.block})
@@ -247,7 +259,7 @@ async function renderOne(o, midiPath, dirs) {
     const [cRes, jsRes] = await Promise.all([
         run(C_RENDERER, [...shared, ...cOnly, o.sf, midiPath, cWav]),
         run(
-            "tsx",
+            TSX,
             [
                 JS_RENDERER,
                 ...shared,
@@ -433,7 +445,7 @@ if (!(await exists(JS_REPO))) {
 
 if (o.generate) {
     console.error("Generating upstream test MIDI files...");
-    const res = await run("npm", ["run", "test:midi"], { cwd: JS_REPO });
+    const res = await run("npm", ["run", "test:midi:generate"], { cwd: JS_REPO });
     if (res.code !== 0) {
         console.error(res.stderr || res.stdout);
         console.error("Test file generation failed.");
