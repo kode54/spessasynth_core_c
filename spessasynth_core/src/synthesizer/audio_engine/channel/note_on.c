@@ -296,8 +296,6 @@ void ss_channel_note_on_ex(SS_MIDIChannel *ch, int note, int vel, double time, b
 
 	SS_Processor *proc = ch->synth;
 
-	SS_DynamicModulatorSystem *dms = &ch->dms;
-
 	/* Voices appended below belong to this note-on; the cap enforcement
 	 * must never steal them back. */
 	const size_t own_voices_start = ch->voice_count;
@@ -357,7 +355,7 @@ void ss_channel_note_on_ex(SS_MIDIChannel *ch, int note, int vel, double time, b
 		SS_Voice *voice = ss_voice_create(proc, sr, ch->preset, &audio, note, voice_vel,
 		                                  time, target_key, sound_bank_note,
 		                                  generators,
-		                                  sd->modulators, sd->mod_count, dms);
+		                                  sd->modulators, sd->mod_count);
 		if(!voice) continue;
 
 		/* Apply drum / random-pan parameters */

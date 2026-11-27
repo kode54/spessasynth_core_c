@@ -503,67 +503,34 @@ void ss_sysex_roland(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 
 						SS_MIDIChannel *mch = proc->midi_channels[channel_idx];
 
-						switch(a3 & 0xf0) {
-							default:
-								/* Not recognized */
-								break;
+						{
+							const int source = a3 >> 4;
+							const int destination = a3 & 0x0f;
+							if(source > SS_MTX_SRC_CC2 ||
+							   destination > SS_MTX_DST_LFO2_AMPLITUDE)
+								return;
 
-							case 0x00: {
-								/* Modulation wheel */
-								if((a3 & 0x0f) == 0x04) {
-									/* LFO1 Pitch depth
-									 * Special case:
-									 * If the source is a mod wheel, it's a strange way of setting the modulation depth
-									 * Testcase: J-Cycle.mid (it affects gm.dls which uses LFO1 for modulation)
-									 */
-									const float cents = ((float)data / 127.0f) * 600.0f;
-									mch->custom_controllers[SS_CUSTOM_CTRL_MODULATION_MULTIPLIER] = cents / 50.0f;
-									break;
-								}
-								ss_dynamic_modulator_system_setup_receiver(&mch->dms, a3, data, SS_MIDCON_MODULATION_WHEEL, false);
-								break;
+							if(source == SS_MTX_SRC_MOD_WHEEL &&
+							   destination == SS_MTX_DST_LFO1_PITCH) {
+								/* LFO1 pitch depth from the mod wheel is a strange way
+								 * of setting the modulation depth. Testcase: J-Cycle.mid */
+								const float cents = ((float)data / 127.0f) * 600.0f;
+								mch->custom_controllers[SS_CUSTOM_CTRL_MODULATION_MULTIPLIER] = cents / 50.0f;
+								return;
+							}
+							if(source == SS_MTX_SRC_PITCH_WHEEL &&
+							   destination == SS_MTX_DST_PITCH) {
+								/* Pitch wheel pitch control sets the pitch wheel range.
+								 * Testcase: th07_03.mid (issue #154) */
+								const int centeredValue = (int)data - 64;
+								ss_channel_set_pitch_wheel_range(mch, centeredValue * 128);
+								return;
 							}
 
-							case 0x10: {
-								/* Pitch wheel */
-								if((a3 & 0x0f) == 0x00) {
-									/* See https://github.com/spessasus/SpessaSynth/issues/154
-									 * Pitch control
-									 * Special case:
-									 * If the source is a pitch wheel, it's a strange way of setting the pitch wheel range
-									 * Testcase: th07_03.mid
-									 */
-									const int centeredValue = (int)data - 64;
-									ss_channel_set_pitch_wheel_range(mch, centeredValue * 128);
-									break;
-								}
-								ss_dynamic_modulator_system_setup_receiver(&mch->dms, a3, data, NON_CC_INDEX_OFFSET + SS_MODSRC_PITCH_WHEEL, true);
-								break;
-							}
-
-							case 0x20: {
-								/* Channel pressure */
-								ss_dynamic_modulator_system_setup_receiver(&mch->dms, a3, data, NON_CC_INDEX_OFFSET + SS_MODSRC_CHANNEL_PRESSURE, false);
-								break;
-							}
-
-							case 0x30: {
-								/* Poly pressure */
-								ss_dynamic_modulator_system_setup_receiver(&mch->dms, a3, data, NON_CC_INDEX_OFFSET + SS_MODSRC_POLY_PRESSURE, false);
-								break;
-							}
-
-							case 0x40: {
-								/* CC1 */
-								ss_dynamic_modulator_system_setup_receiver(&mch->dms, a3, data, mch->midi_params.cc1, false);
-								break;
-							}
-
-							case 0x50: {
-								/* CC2 */
-								ss_dynamic_modulator_system_setup_receiver(&mch->dms, a3, data, mch->midi_params.cc2, false);
-								break;
-							}
+							ss_controller_matrix_set_cell(&mch->matrix, false,
+							                              (SS_MatrixSource)source,
+							                              (SS_MatrixDestination)destination, data);
+							ss_channel_recompute_matrix(mch);
 						}
 						return;
 					}

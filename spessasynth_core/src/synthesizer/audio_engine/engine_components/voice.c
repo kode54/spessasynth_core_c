@@ -97,8 +97,7 @@ SS_Voice *ss_voice_create(SS_Processor *proc,
                           int midi_note, int velocity,
                           double current_time, int target_key, int sound_bank_key,
                           const int16_t *generators,
-                          const SS_Modulator *modulators, size_t mod_count,
-                          const SS_DynamicModulatorSystem *dms) {
+                          const SS_Modulator *modulators, size_t mod_count) {
 	SS_Voice *v = ss_voice_pool_acquire(proc);
 	if(!v) return NULL;
 
@@ -144,40 +143,22 @@ SS_Voice *ss_voice_create(SS_Processor *proc,
 
 	v->exclusive_class = generators[SS_GEN_EXCLUSIVE_CLASS];
 
-	/* Copy modulators.  A recycled voice keeps its modulator buffer between
-	 * uses; only grow it when this note needs more slots than before. */
-	if(mod_count > 0 || dms->is_active) {
-		size_t max_mod_count = mod_count + (dms->is_active ? dms->modulator_count : 0);
-		size_t adjusted_mod_count = mod_count;
-		if(v->modulator_capacity < max_mod_count) {
+	/* Copy the zone modulators. The GS/XG controller matrix is no longer a
+	 * set of voice modulators; render_voice reads its outputs directly.
+	 * A recycled voice keeps its buffer; only grow it when needed. */
+	if(mod_count > 0) {
+		if(v->modulator_capacity < mod_count) {
 			SS_Modulator *tmp = (SS_Modulator *)realloc(v->modulators,
-			                                            max_mod_count * sizeof(SS_Modulator));
+			                                            mod_count * sizeof(SS_Modulator));
 			if(tmp) {
 				v->modulators = tmp;
-				v->modulator_capacity = max_mod_count;
+				v->modulator_capacity = mod_count;
 			}
 		}
-		if(v->modulators && v->modulator_capacity >= max_mod_count) {
+		if(v->modulators && v->modulator_capacity >= mod_count) {
 			for(size_t i = 0; i < mod_count; i++)
 				v->modulators[i] = ss_modulator_copy(&modulators[i]);
-			if(dms->is_active) {
-				for(size_t i = 0, count = dms->modulator_count; i < count; i++) {
-					signed long match = -1;
-					const SS_Modulator mod = ss_modulator_copy(&dms->modulators[i].modulator);
-					for(size_t ii = 0; ii < adjusted_mod_count; ii++) {
-						if(ss_modulator_is_identical(&v->modulators[ii], &mod)) {
-							match = (signed long)ii;
-							break;
-						}
-					}
-					if(match >= 0) {
-						v->modulators[match] = mod;
-					} else {
-						v->modulators[adjusted_mod_count++] = mod;
-					}
-				}
-			}
-			v->modulator_count = adjusted_mod_count;
+			v->modulator_count = mod_count;
 		}
 	}
 

@@ -233,4 +233,5 @@ void ss_channel_controller(SS_MIDIChannel *ch, int cc, int val, double time) {
 			ss_channel_compute_modulators_for(ch, time, 1, cc);
 			break;
 	}
+	ss_channel_recompute_matrix(ch);
 }

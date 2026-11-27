@@ -73,8 +73,18 @@ void ss_channel_free(SS_MIDIChannel *ch) {
 		ss_voice_pool_release(ch->synth, ch->voices[i]);
 	free(ch->voices);
 	free(ch->sustained_voices);
-	ss_dynamic_modulator_system_free(&ch->dms);
+	/* The controller matrix is embedded by value; nothing to free. */
 	free(ch);
+}
+
+void ss_channel_recompute_matrix(SS_MIDIChannel *ch) {
+	ss_controller_matrix_recompute(&ch->matrix,
+	                               ch->midi_controllers,
+	                               ch->midi_controllers[NON_CC_INDEX_OFFSET + SS_MODSRC_PITCH_WHEEL],
+	                               ch->midi_controllers[NON_CC_INDEX_OFFSET + SS_MODSRC_CHANNEL_PRESSURE] >> 7,
+	                               ch->midi_params.cc1, ch->midi_params.cc2,
+	                               ch->poly_pressures,
+	                               ch->per_note_pitch ? ch->pitch_wheels : NULL);
 }
 
 /* ── Pitch wheel ─────────────────────────────────────────────────────────── */
@@ -88,6 +98,7 @@ void ss_channel_pitch_wheel(SS_MIDIChannel *ch, int value, int midi_note, double
 		ch->per_note_pitch = false;
 		ch->midi_controllers[NON_CC_INDEX_OFFSET + SS_MODSRC_PITCH_WHEEL] = (int16_t)value;
 		ss_channel_compute_modulators_for(ch, time, 0, SS_MODSRC_PITCH_WHEEL);
+		ss_channel_recompute_matrix(ch);
 	} else {
 		/* Per-note pitch wheel */
 		if(!ch->per_note_pitch) {
@@ -104,6 +115,7 @@ void ss_channel_pitch_wheel(SS_MIDIChannel *ch, int value, int midi_note, double
 				ss_voice_compute_modulators_for(v, ch, time, 0, SS_MODSRC_PITCH_WHEEL);
 			}
 		}
+		ss_channel_recompute_matrix(ch);
 	}
 }
 

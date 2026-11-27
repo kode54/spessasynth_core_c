@@ -7,7 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "../../spessasynth_core/src/synthesizer/audio_engine/channel/controller_matrix.h"
+#include "spessasynth/synthesizer/controller_matrix.h"
 
 static int failed = 0;
 

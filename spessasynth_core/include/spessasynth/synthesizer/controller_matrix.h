@@ -10,7 +10,14 @@
 #define SS_CONTROLLER_MATRIX_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
+
+#ifdef _MSC_VER
+#include "spessasynth_exports.h"
+#elif !defined(SPESSASYNTH_EXPORTS)
+#define SPESSASYNTH_EXPORTS
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -59,26 +66,28 @@ typedef struct {
 	double vibrato_rate;
 } SS_ControllerMatrix;
 
-void ss_controller_matrix_init(SS_ControllerMatrix *m);
-void ss_controller_matrix_reset(SS_ControllerMatrix *m);
-/* Write one cell (addr3 low nibble = destination). Caller recomputes. */
-void ss_controller_matrix_set_cell(SS_ControllerMatrix *m, bool is_xg,
-                                   SS_MatrixSource source,
-                                   SS_MatrixDestination dest, uint8_t value);
-/* Restore a whole depth table (snapshot). Caller recomputes. */
-void ss_controller_matrix_load(SS_ControllerMatrix *m, bool is_xg,
-                               const uint8_t *depths, size_t count);
+void SPESSASYNTH_EXPORTS ss_controller_matrix_init(SS_ControllerMatrix *m);
+void SPESSASYNTH_EXPORTS ss_controller_matrix_reset(SS_ControllerMatrix *m);
+void SPESSASYNTH_EXPORTS ss_controller_matrix_set_cell(SS_ControllerMatrix *m,
+                                                       bool is_xg,
+                                                       SS_MatrixSource source,
+                                                       SS_MatrixDestination dest,
+                                                       uint8_t value);
+void SPESSASYNTH_EXPORTS ss_controller_matrix_load(SS_ControllerMatrix *m,
+                                                   bool is_xg,
+                                                   const uint8_t *depths,
+                                                   size_t count);
 /* Recompute outputs from current controller state.
  * controllers: 14-bit CC table (index 1 = mod wheel, 76 = vibrato rate).
  * pitch_wheel: global 14-bit pitch wheel; pressure: channel pressure 0..127.
  * cc1/cc2: the assignable controller numbers. poly_pressures: per-key 0..127.
  * pitch_wheels: per-note 14-bit wheels, or NULL when not in per-note mode. */
-void ss_controller_matrix_recompute(SS_ControllerMatrix *m,
-                                    const int16_t *controllers,
-                                    int pitch_wheel, int pressure,
-                                    int cc1, int cc2,
-                                    const uint8_t *poly_pressures,
-                                    const int16_t *pitch_wheels);
+void SPESSASYNTH_EXPORTS ss_controller_matrix_recompute(SS_ControllerMatrix *m,
+                                                        const int16_t *controllers,
+                                                        int pitch_wheel, int pressure,
+                                                        int cc1, int cc2,
+                                                        const uint8_t *poly_pressures,
+                                                        const int16_t *pitch_wheels);
 
 #ifdef __cplusplus
 }

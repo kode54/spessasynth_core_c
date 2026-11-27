@@ -204,7 +204,7 @@ void ss_channel_reset_internal(SS_MIDIChannel *ch) {
 	ss_channel_reset_drum_params(ch);
 	ss_channel_reset_parameters_to_defaults(ch);
 
-	ss_dynamic_modulator_system_init(&ch->dms);
+	ss_controller_matrix_init(&ch->matrix);
 
 	/* Reset the per-channel MIDI parameters (assign mode, poly mode,
 	 * receive channel, random pan, CC1/CC2, ...) to their defaults.

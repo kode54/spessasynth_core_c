@@ -110,70 +110,123 @@ bool ss_voice_render(SS_Voice *v,
 	/* Scale tuning */
 	cents += (double)(target_key - v->sample.root_key) * (double)v->modulated_generators[SS_GEN_SCALE_TUNING];
 
-	/* ── LFOs ─────────────────────────────────────────────────────────── */
+	/* ── LFOs / controller matrix ─────────────────────────────────────── */
 	double lowpass_excursion = 0.0;
 	double volume_excursion_cb = 0.0;
-
-	/* voice_gain: amplitude generator + LFO amplitude depths (matches TS voiceGain) */
-	double voice_gain = v->gain * (1.0 + (double)v->modulated_generators[SS_GEN_AMPLITUDE] / 1000.0);
+	double tremolo = 0.0;
+	double voice_gain = v->gain;
 	if(ch && ch->preset && ch->preset->parent_bank) voice_gain *= ch->preset->parent_bank->gain;
-	if(voice_gain < 0.0) voice_gain = 0.0;
 
-	/* Vibrato LFO — triangle wave with phase accumulator, matching TypeScript render_voice.ts.
-	 * Triangle: value = 1 - 4*|phase - 0.5|, phase in [0,1).
-	 * rateInc = (freqHz * sampleCount) / sampleRate
-	 */
+	/* Gain generator (SFe), positive is louder. */
+	const int gain_cb = v->modulated_generators[SS_GEN_GAIN];
+	if(gain_cb) voice_gain *= ss_centibel_attenuation_to_gain(-gain_cb);
+
+	/* GS/XG controller matrix: precomputed outputs added directly. */
+	const SS_ControllerMatrix *matrix = ch ? &ch->matrix : NULL;
+	const bool matrix_active = matrix && matrix->active;
+	const bool is_xg_matrix = matrix && matrix->is_xg;
+	const double *mOut = matrix ? matrix->outputs : NULL;
+	int mRow = SS_MATRIX_CHANNEL_ROW;
+	if(matrix_active) {
+		if(matrix->per_note_rows ||
+		   (matrix->poly_pressure_active && ch->poly_pressures[v->midi_note] > 0))
+			mRow = v->midi_note * SS_MATRIX_DEST_COUNT;
+		cents += mOut[mRow + SS_MTX_DST_PITCH];
+		lowpass_excursion += mOut[mRow + SS_MTX_DST_CUTOFF];
+		const double amp = mOut[mRow + SS_MTX_DST_AMPLITUDE];
+		if(amp != 0.0) {
+			/* XG works in decibels (-100% = -96 dB, +100% = +6 dB);
+			 * GS on the amplitude (-100% silence, +100% twice the level). */
+			if(is_xg_matrix) volume_excursion_cb -= amp * (amp < 0 ? 960.0 : 60.0);
+			else voice_gain *= fmax(0.0, 1.0 + amp);
+		}
+	}
+
+	/* Vibrato LFO (GS LFO1, XG LFO). Triangle wave; the matrix depths play
+	 * from note on, the patch depths wait for their delay. */
 	const double vib_start = v->vib_lfo_start_time;
-	if(time_now >= vib_start) {
+	const bool matrix_vib = matrix_active && matrix->lfo1_active;
+	const bool vib_started = time_now >= vib_start;
+	if(vib_started || matrix_vib) {
 		const int vib_pitch = v->modulated_generators[SS_GEN_VIB_LFO_TO_PITCH];
 		const int vib_filter_depth = v->modulated_generators[SS_GEN_VIB_LFO_TO_FILTER_FC];
-		const int vib_amplitude_depth = v->modulated_generators[SS_GEN_VIB_LFO_AMPLITUDE_DEPTH];
-		if(vib_pitch || vib_filter_depth || vib_amplitude_depth) {
-			const double vib_rate = (double)v->modulated_generators[SS_GEN_VIB_LFO_RATE] / 100.0;
-			double vib_freq = ss_abs_cents_to_hz(v->modulated_generators[SS_GEN_FREQ_VIB_LFO]) + vib_rate;
+		const int vib_amplitude_depth = v->modulated_generators[SS_GEN_VIB_LFO_TO_AMPLITUDE];
+		if(matrix_vib || vib_pitch || vib_filter_depth || vib_amplitude_depth) {
+			double vib_freq = ss_abs_cents_to_hz(v->modulated_generators[SS_GEN_FREQ_VIB_LFO]);
+			if(matrix_active) vib_freq += mOut[mRow + SS_MTX_DST_LFO1_RATE];
 			if(vib_freq < 0.0) vib_freq = 0.0;
-			const double rate_inc = (vib_freq * (double)sample_count) / (double)ch->synth->sample_rate;
 			double phase = v->vib_lfo_phase;
-			const double lfo_val = 1.0 - 4.0 * fabs(phase - 0.5);
-			phase += rate_inc;
-			if(phase >= 1.0) phase -= 1.0;
-			v->vib_lfo_phase = phase;
-			/* The modulation multiplier is already folded into
-			 * vib_pitch by compute_modulator, which scales the mod-wheel
-			 * modulator's output by modulationDepth/50.  Applying it here
-			 * as well squares it, so an RPN modulation depth other than
-			 * the default 50 cents came out wrong. */
-			cents += lfo_val * (double)vib_pitch;
-			lowpass_excursion += lfo_val * (double)vib_filter_depth;
-			voice_gain *= 1.0 - ((lfo_val + 1.0) / 2.0) * ((double)vib_amplitude_depth / 1000.0);
+			double lfo_val;
+			if(vib_started) {
+				lfo_val = 1.0 - 4.0 * fabs(phase - 0.5);
+				phase += (vib_freq * (double)sample_count) / (double)ch->synth->sample_rate;
+				if(phase >= 1.0) phase -= 1.0;
+				v->vib_lfo_phase = phase;
+			} else {
+				/* Still in the patch delay: run back from the start phase. */
+				double p = phase - vib_freq * (vib_start - time_now);
+				p -= floor(p);
+				lfo_val = 1.0 - 4.0 * fabs(p - 0.5);
+			}
+			if(matrix_vib) {
+				cents += lfo_val * mOut[mRow + SS_MTX_DST_LFO1_PITCH];
+				lowpass_excursion += lfo_val * mOut[mRow + SS_MTX_DST_LFO1_FILTER];
+				const double a = mOut[mRow + SS_MTX_DST_LFO1_AMPLITUDE];
+				if(is_xg_matrix) volume_excursion_cb += (a * 960.0 * (1.0 - lfo_val)) / 2.0;
+				else tremolo += lfo_val * a;
+			}
+			if(vib_started) {
+				/* The modulation multiplier is folded into vib_pitch by
+				 * compute_modulator (mod-wheel modulator). */
+				cents += lfo_val * (double)vib_pitch;
+				lowpass_excursion += lfo_val * (double)vib_filter_depth;
+				tremolo += lfo_val * ((double)vib_amplitude_depth / 1000.0);
+			}
 		}
 	}
 
-	/* Mod LFO — same triangle wave approach */
-	double mod_start = v->mod_lfo_start_time;
-	if(time_now >= mod_start) {
-		int mod_pitch = v->modulated_generators[SS_GEN_MOD_LFO_TO_PITCH];
-		int mod_vol = v->modulated_generators[SS_GEN_MOD_LFO_TO_VOLUME];
-		int mod_filter = v->modulated_generators[SS_GEN_MOD_LFO_TO_FILTER_FC];
-		int mod_amplitude_depth = v->modulated_generators[SS_GEN_MOD_LFO_AMPLITUDE_DEPTH];
-		if(mod_pitch || mod_vol || mod_filter || mod_amplitude_depth) {
-			const double mod_rate = (double)v->modulated_generators[SS_GEN_MOD_LFO_RATE] / 100.0;
-			double mod_freq = ss_abs_cents_to_hz(v->modulated_generators[SS_GEN_FREQ_MOD_LFO]) + mod_rate;
+	/* Mod LFO (GS LFO2), same approach. */
+	const double mod_start = v->mod_lfo_start_time;
+	const bool matrix_mod = matrix_active && matrix->lfo2_active;
+	const bool mod_started = time_now >= mod_start;
+	if(mod_started || matrix_mod) {
+		const int mod_pitch = v->modulated_generators[SS_GEN_MOD_LFO_TO_PITCH];
+		const int mod_vol = v->modulated_generators[SS_GEN_MOD_LFO_TO_VOLUME];
+		const int mod_filter = v->modulated_generators[SS_GEN_MOD_LFO_TO_FILTER_FC];
+		const int mod_amplitude_depth = v->modulated_generators[SS_GEN_MOD_LFO_AMPLITUDE_DEPTH];
+		if(matrix_mod || mod_pitch || mod_vol || mod_filter || mod_amplitude_depth) {
+			double mod_freq = ss_abs_cents_to_hz(v->modulated_generators[SS_GEN_FREQ_MOD_LFO]);
+			if(matrix_active) mod_freq += mOut[mRow + SS_MTX_DST_LFO2_RATE];
 			if(mod_freq < 0.0) mod_freq = 0.0;
-			const double rate_inc = (mod_freq * (double)sample_count) / (double)ch->synth->sample_rate;
 			double phase = v->mod_lfo_phase;
-			const double lfo_val = 1.0 - 4.0 * fabs(phase - 0.5);
-			phase += rate_inc;
-			if(phase >= 1.0) phase -= 1.0;
-			v->mod_lfo_phase = phase;
-			cents += lfo_val * (double)mod_pitch;
-			volume_excursion_cb += -lfo_val * (double)mod_vol;
-			lowpass_excursion += lfo_val * (double)mod_filter;
-			voice_gain *= 1.0 - ((lfo_val + 1.0) / 2.0) * ((double)mod_amplitude_depth / 1000.0);
+			double lfo_val;
+			if(mod_started) {
+				lfo_val = 1.0 - 4.0 * fabs(phase - 0.5);
+				phase += (mod_freq * (double)sample_count) / (double)ch->synth->sample_rate;
+				if(phase >= 1.0) phase -= 1.0;
+				v->mod_lfo_phase = phase;
+			} else {
+				double p = phase - mod_freq * (mod_start - time_now);
+				p -= floor(p);
+				lfo_val = 1.0 - 4.0 * fabs(p - 0.5);
+			}
+			if(matrix_mod) {
+				cents += lfo_val * mOut[mRow + SS_MTX_DST_LFO2_PITCH];
+				lowpass_excursion += lfo_val * mOut[mRow + SS_MTX_DST_LFO2_FILTER];
+				tremolo += lfo_val * mOut[mRow + SS_MTX_DST_LFO2_AMPLITUDE];
+			}
+			if(mod_started) {
+				cents += lfo_val * (double)mod_pitch;
+				volume_excursion_cb += -lfo_val * (double)mod_vol;
+				lowpass_excursion += lfo_val * (double)mod_filter;
+				tremolo += lfo_val * ((double)mod_amplitude_depth / 1000.0);
+			}
 		}
 	}
 
-	/* TODO: Implement proper GS vibrato. Custom vibrato used to be here. */
+	/* One clamp for all linear amplitude modulation. */
+	if(tremolo != 0.0) voice_gain *= fmax(0.0, fmin(2.0, 1.0 + tremolo));
+	if(voice_gain < 0.0) voice_gain = 0.0;
 
 	/* Mod envelope */
 	int mod_env_pitch = v->modulated_generators[SS_GEN_MOD_ENV_TO_PITCH];

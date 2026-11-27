@@ -4,7 +4,11 @@
  */
 #include <string.h>
 
-#include "controller_matrix.h"
+#if __has_include(<spessasynth_core/spessasynth.h>)
+#include <spessasynth_core/controller_matrix.h>
+#else
+#include "spessasynth/synthesizer/controller_matrix.h"
+#endif
 #include "../../../soundbank/modulator_curve.h"
 
 #define D SS_MATRIX_DEST_COUNT

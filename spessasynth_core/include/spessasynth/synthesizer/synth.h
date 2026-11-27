@@ -7,6 +7,7 @@
 #include <stdint.h>
 #if __has_include(<spessasynth_core/soundbank.h>)
 #include <spessasynth_core/chorus.h>
+#include <spessasynth_core/controller_matrix.h>
 #include <spessasynth_core/delay.h>
 #include <spessasynth_core/insertion.h>
 #include <spessasynth_core/midi_enums.h>
@@ -15,6 +16,7 @@
 #else
 #include "../midi/midi_enums.h"
 #include "../soundbank/soundbank.h"
+#include "controller_matrix.h"
 #include "dsp/chorus.h"
 #include "dsp/delay.h"
 #include "dsp/insertion.h"
@@ -160,29 +162,6 @@ typedef struct {
 	bool rx_note_off; /* receive note off, fast-kill on off (default false) */
 } SS_DrumParameters;
 
-/* ── Dynamic Modulator System ────────────────────────────────────────────── */
-
-typedef struct {
-	SS_Modulator modulator;
-	uint16_t source;
-	uint16_t destination;
-	bool is_bipolar;
-	bool is_negative;
-} SS_DynamicModulatorSystem_Modulator;
-
-typedef struct {
-	SS_DynamicModulatorSystem_Modulator *modulators;
-	size_t modulator_count;
-	size_t modulators_allocated;
-	bool is_active;
-} SS_DynamicModulatorSystem;
-
-void SPESSASYNTH_EXPORTS ss_dynamic_modulator_system_init(SS_DynamicModulatorSystem *dms);
-void SPESSASYNTH_EXPORTS ss_dynamic_modulator_system_free(SS_DynamicModulatorSystem *dms);
-void SPESSASYNTH_EXPORTS ss_dynamic_modulator_system_setup_receiver(SS_DynamicModulatorSystem *dms,
-                                                                    uint8_t addr3, uint8_t data,
-                                                                    uint16_t source, bool is_bipolar);
-
 /* ── Voice ───────────────────────────────────────────────────────────────── */
 
 struct SS_Processor; /* forward */
@@ -276,8 +255,7 @@ SS_Voice SPESSASYNTH_EXPORTS *ss_voice_create(struct SS_Processor *proc,
                                               int midi_note, int velocity,
                                               double current_time, int target_key, int sound_bank_key,
                                               const int16_t *generators,
-                                              const SS_Modulator *modulators, size_t mod_count,
-                                              const SS_DynamicModulatorSystem *dms);
+                                              const SS_Modulator *modulators, size_t mod_count);
 /*SS_Voice SPESSASYNTH_EXPORTS *ss_voice_copy(const SS_Voice *src, double current_time, int sound_bank_key);*/
 
 /* Returns a finished voice to the processor's pool for later reuse.
@@ -488,7 +466,7 @@ typedef struct SS_MIDIChannel {
 
 	bool last_parameter_is_registered;
 
-	SS_DynamicModulatorSystem dms;
+	SS_ControllerMatrix matrix;
 
 	int8_t channel_octave_tuning[128];
 	double channel_tuning_cents;
@@ -524,6 +502,7 @@ typedef struct SS_MIDIChannel {
 
 	bool per_note_pitch; /* true when MIDI 2.0 per-note pitch wheel is active */
 	int16_t pitch_wheels[128]; /* per-note pitch wheel values (0..16383, 8192 = center) */
+	uint8_t poly_pressures[128]; /* per-key poly pressure (0..127), for the matrix */
 
 	/* The last pressed note on this channel.
 	 * -1 means none.
@@ -589,6 +568,8 @@ void SPESSASYNTH_EXPORTS ss_channel_all_sound_off(SS_MIDIChannel *ch);
 void SPESSASYNTH_EXPORTS ss_channel_controller(SS_MIDIChannel *ch, int cc, int val, double time);
 void SPESSASYNTH_EXPORTS ss_channel_program_change(SS_MIDIChannel *ch, int program);
 void SPESSASYNTH_EXPORTS ss_channel_pitch_wheel(SS_MIDIChannel *ch, int value, int midi_note, double time);
+/* Recompute the controller matrix outputs from the channel's current state. */
+void SPESSASYNTH_EXPORTS ss_channel_recompute_matrix(SS_MIDIChannel *ch);
 void SPESSASYNTH_EXPORTS ss_channel_reset(SS_MIDIChannel *ch);
 
 /* ── Channel parameters ──────────────────────────────────────────────────── */

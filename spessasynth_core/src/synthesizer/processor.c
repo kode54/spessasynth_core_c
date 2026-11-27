@@ -733,6 +733,7 @@ void ss_processor_channel_pressure(SS_Processor *proc, int ch, int pressure, dou
 	mch->midi_controllers[NON_CC_INDEX_OFFSET + SS_MODSRC_CHANNEL_PRESSURE] = (int16_t)(pressure << 7);
 	ss_channel_compute_modulators_for(mch, proc->current_time, 0,
 	                                  SS_MODSRC_CHANNEL_PRESSURE);
+	ss_channel_recompute_matrix(mch);
 }
 
 void ss_processor_poly_pressure(SS_Processor *proc, int ch, int note, int pressure, double t) {
@@ -741,6 +742,7 @@ void ss_processor_poly_pressure(SS_Processor *proc, int ch, int note, int pressu
 	if(ch < 0 || ch >= proc->channel_count) return;
 	/* Apply poly pressure to matching voices */
 	SS_MIDIChannel *mch = proc->midi_channels[ch];
+	if(note >= 0 && note < 128) mch->poly_pressures[note] = (uint8_t)pressure;
 	for(size_t i = 0; i < mch->voice_count; i++) {
 		if(mch->voices[i]->midi_note == note) {
 			mch->voices[i]->pressure = pressure;
@@ -748,6 +750,7 @@ void ss_processor_poly_pressure(SS_Processor *proc, int ch, int note, int pressu
 			                                0, SS_MODSRC_POLY_PRESSURE);
 		}
 	}
+	ss_channel_recompute_matrix(mch);
 }
 
 /* ── System reset ────────────────────────────────────────────────────────── */
