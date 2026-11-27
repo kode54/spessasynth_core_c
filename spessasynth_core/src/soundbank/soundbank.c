@@ -1221,69 +1221,26 @@ static inline bool fbank_channel_match(const SS_FilteredBank *fb, int target_cha
 	       target_channel < fb->minimum_channel + fb->channel_count;
 }
 
-/* Steps of the drum fallback ladder, mirroring upstream selectPatch. */
-typedef enum {
-	DRUM_PROG_LSB_GMGS, /* program + LSB + GM/GS drum */
-	DRUM_PROG_GMGS,     /* program + GM/GS drum */
-	DRUM_PROG_ANY,      /* program + any drum, GS/XG-safe (program < 49 or GM2 kit) */
-	DRUM_ANY_GMGS,      /* any GM/GS drum */
-	DRUM_ANY,           /* any drum */
-	DRUM_ANY_PRESET,    /* any preset at all */
-	XG_PROG_XGDRUM,     /* program + XG drum */
-	XG_PROG_ANY,        /* program + any drum */
-	XG_ANY_XGDRUM       /* any XG drum */
-} DrumLadderStep;
+/* Upstream MIDIPatchTools.compare: GM/GS drums last, then program, MSB, LSB. */
+static int compare_patches_ts(const void *a, const void *b) {
+	SS_BasicPreset *aa = *(SS_BasicPreset **)a;
+	SS_BasicPreset *bb = *(SS_BasicPreset **)b;
+	if(aa->is_gm_gs_drum && !bb->is_gm_gs_drum) return 1;
+	if(!aa->is_gm_gs_drum && bb->is_gm_gs_drum) return -1;
+	if(aa->program != bb->program) return (int)aa->program - (int)bb->program;
+	if(aa->bank_msb != bb->bank_msb) return (int)aa->bank_msb - (int)bb->bank_msb;
+	return (int)aa->bank_lsb - (int)bb->bank_lsb;
+}
 
-static SS_BasicPreset *drum_ladder_find(SS_FilteredBank *const *fbanks,
-                                        size_t fbank_count,
-                                        int target_channel,
-                                        uint8_t program,
-                                        uint16_t bank_lsb,
-                                        DrumLadderStep step) {
-	for(size_t b = 0; b < fbank_count; b++) {
-		SS_FilteredBank *fb = fbanks[b];
-		if(!fbank_channel_match(fb, target_channel)) continue;
-		for(size_t i = 0; i < fb->preset_count; i++) {
-			SS_BasicPreset *p = &fb->presets[i];
-			bool ok;
-			switch(step) {
-				case DRUM_PROG_LSB_GMGS:
-					ok = p->program == program && p->bank_lsb == bank_lsb &&
-					     p->is_gm_gs_drum;
-					break;
-				case DRUM_PROG_GMGS:
-					ok = p->program == program && p->is_gm_gs_drum;
-					break;
-				case DRUM_PROG_ANY:
-					ok = p->program == program && ss_preset_is_drum(p) &&
-					     (program < 49 || p->bank_msb == 120);
-					break;
-				case DRUM_ANY_GMGS:
-					ok = p->is_gm_gs_drum;
-					break;
-				case DRUM_ANY:
-					ok = ss_preset_is_drum(p);
-					break;
-				case DRUM_ANY_PRESET:
-					ok = true;
-					break;
-				case XG_PROG_XGDRUM:
-					ok = p->program == program && ss_preset_is_xg_drum(p);
-					break;
-				case XG_PROG_ANY:
-					ok = p->program == program && ss_preset_is_drum(p);
-					break;
-				case XG_ANY_XGDRUM:
-					ok = ss_preset_is_xg_drum(p);
-					break;
-				default:
-					ok = false;
-					break;
-			}
-			if(ok) return p;
-		}
-	}
-	return NULL;
+/* Upstream MIDIPatchTools.matches: drum kits are told apart by program/MSB/LSB
+ * and the GM/GS drum flag; melodic presets ignore the drum flag. */
+static bool patch_matches(const SS_BasicPreset *p, uint8_t program, uint16_t msb,
+                          uint16_t lsb, bool is_gm_gs_drum) {
+	if(p->program != program || p->bank_msb != msb || p->bank_lsb != lsb)
+		return false;
+	if(is_gm_gs_drum || p->is_gm_gs_drum)
+		return p->is_gm_gs_drum == is_gm_gs_drum;
+	return true;
 }
 
 SS_BasicPreset *ss_filtered_banks_find_preset(SS_FilteredBank *const *fbanks,
@@ -1294,174 +1251,162 @@ SS_BasicPreset *ss_filtered_banks_find_preset(SS_FilteredBank *const *fbanks,
                                               uint16_t bank_lsb,
                                               int midi_system,
                                               bool is_drum_channel) {
-	SS_BasicPreset *match = NULL;
 	const bool isXG = midi_system == SS_SYSTEM_XG;
+	const bool isGM2 = midi_system == SS_SYSTEM_GM2;
 
+	/* GM/GS drums requested under XG are forced to the XG drum bank. */
 	if(is_drum_channel && isXG) {
 		is_drum_channel = false;
 		bank_lsb = 0;
-		bank_msb = midi_system == SS_SYSTEM_GM2 ? 120 : 127;
+		bank_msb = isGM2 ? 120 : 127;
 	}
-
 	const bool xgDrums = ss_bank_msb_is_xg_drum(bank_msb) && isXG;
+	const bool channel10 = target_channel >= 0 && (target_channel % 16) == 9;
+	/* XG SFX kits stay melodic on an exact match, but channel 10 keeps drums. */
+	const bool xgDrumFallback = xgDrums || (channel10 && isXG && bank_msb == 126);
 
+	/* Build the selectable preset list exactly like upstream
+	 * SoundBankManager.generatePresetList: every preset visible to the channel,
+	 * deduplicated by patch identity (first bank wins), sorted by compare(). */
+	size_t cap = 0;
+	for(size_t b = 0; b < fbank_count; b++)
+		if(fbank_channel_match(fbanks[b], target_channel))
+			cap += fbanks[b]->preset_count;
+	if(cap == 0) return NULL;
+	SS_BasicPreset **list = (SS_BasicPreset **)malloc(cap * sizeof(*list));
+	if(!list) return NULL;
+	size_t count = 0;
 	for(size_t b = 0; b < fbank_count; b++) {
 		SS_FilteredBank *fb = fbanks[b];
 		if(!fbank_channel_match(fb, target_channel)) continue;
 		for(size_t i = 0; i < fb->preset_count; i++) {
 			SS_BasicPreset *p = &fb->presets[i];
-			if(p->program != program) continue;
-			const bool is_drum_match = (is_drum_channel == p->is_gm_gs_drum);
-			if(!is_drum_match && !isXG) continue;
-			if(p->bank_lsb != bank_lsb || p->bank_msb != bank_msb) continue;
-			match = p;
+			bool dup = false;
+			for(size_t k = 0; k < count; k++) {
+				const SS_BasicPreset *q = list[k];
+				if(q->program == p->program && q->bank_msb == p->bank_msb &&
+				   q->bank_lsb == p->bank_lsb &&
+				   q->is_gm_gs_drum == p->is_gm_gs_drum) {
+					dup = true;
+					break;
+				}
+			}
+			if(!dup) list[count++] = p;
+		}
+	}
+	qsort(list, count, sizeof(*list), &compare_patches_ts);
+
+	SS_BasicPreset *result = NULL;
+
+	/* Exact match; melodic "MT" presets on bank 127 only count as XG drums
+	 * when the preset declares itself a drum. */
+	for(size_t i = 0; i < count; i++) {
+		SS_BasicPreset *p = list[i];
+		if(patch_matches(p, program, bank_msb, bank_lsb, is_drum_channel)) {
+			if(!xgDrums || ss_preset_is_xg_drum(p)) {
+				result = p;
+			}
 			break;
 		}
-		if(match) break;
 	}
-
-	if(match) {
-		if(!xgDrums || (xgDrums && ss_preset_is_xg_drum(match))) {
-			return match;
-		}
-	}
+	if(result) { free(list); return result; }
 
 	if(is_drum_channel) {
-		/* GM/GS drums: same program and LSB (the kit map), then the
-		 * program alone, then any drum of the program — but past program
-		 * 48 GS and XG kits diverge (GS SFX vs XG drums), so only GM2
-		 * kits (MSB 120) cross that line. Finally any kit, preferring
-		 * GM/GS, then any preset at all. */
-		SS_BasicPreset *p =
-			drum_ladder_find(fbanks, fbank_count, target_channel,
-			                 program, bank_lsb, DRUM_PROG_LSB_GMGS);
-		if(!p)
-			p = drum_ladder_find(fbanks, fbank_count, target_channel,
-			                     program, bank_lsb, DRUM_PROG_GMGS);
-		if(!p)
-			p = drum_ladder_find(fbanks, fbank_count, target_channel,
-			                     program, bank_lsb, DRUM_PROG_ANY);
-		if(p) return p;
-		p = drum_ladder_find(fbanks, fbank_count, target_channel,
-		                     program, bank_lsb, DRUM_ANY_GMGS);
-		if(!p)
-			p = drum_ladder_find(fbanks, fbank_count, target_channel,
-			                     program, bank_lsb, DRUM_ANY);
-		if(p) return p;
-		return drum_ladder_find(fbanks, fbank_count, target_channel,
-		                        program, bank_lsb, DRUM_ANY_PRESET);
+		/* GM/GS drums: program + LSB, then program alone. */
+		for(size_t i = 0; i < count && !result; i++) {
+			SS_BasicPreset *p = list[i];
+			if(p->is_gm_gs_drum && p->program == program && p->bank_lsb == bank_lsb)
+				result = p;
+		}
+		for(size_t i = 0; i < count && !result; i++) {
+			SS_BasicPreset *p = list[i];
+			if(p->is_gm_gs_drum && p->program == program) result = p;
+		}
+		/* Any matching drum, GS/XG-safe below program 49 (or a GM2 kit). */
+		for(size_t i = 0; i < count && !result; i++) {
+			SS_BasicPreset *p = list[i];
+			if(ss_preset_is_drum(p) && p->program == program &&
+			   (program < 49 || p->bank_msb == 120))
+				result = p;
+		}
+		/* Any drum, preferring GM/GS, then any preset. */
+		if(!result) {
+			for(size_t i = 0; i < count && !result; i++)
+				if(list[i]->is_gm_gs_drum) result = list[i];
+		}
+		if(!result) {
+			for(size_t i = 0; i < count && !result; i++)
+				if(ss_preset_is_drum(list[i])) result = list[i];
+		}
+		if(!result) result = list[0];
+		free(list);
+		return result;
 	}
 
-	/* XG drums, and channel-10 requests at bank MSB 126: that channel
-	 * cannot become melodic in XG, so the fallback keeps the drums. */
-	const bool xgDrumFallback = xgDrums ||
-		(isXG && bank_msb == 126 && (target_channel % 16) == 9);
 	if(xgDrumFallback) {
-		SS_BasicPreset *p =
-			drum_ladder_find(fbanks, fbank_count, target_channel,
-			                 program, bank_lsb, XG_PROG_XGDRUM);
-		if(p) return p;
-		p = drum_ladder_find(fbanks, fbank_count, target_channel,
-		                     program, bank_lsb, XG_PROG_ANY);
-		/* Program 49 and above diverge between GS and XG; GM2 numbers
-		 * its kits like GS, so there any program is fine. */
-		if(p && (midi_system == SS_SYSTEM_GM2 || program < 49)) return p;
-		p = drum_ladder_find(fbanks, fbank_count, target_channel,
-		                     program, bank_lsb, XG_ANY_XGDRUM);
-		if(!p)
-			p = drum_ladder_find(fbanks, fbank_count, target_channel,
-			                     program, bank_lsb, DRUM_ANY);
-		if(p) return p;
-		return drum_ladder_find(fbanks, fbank_count, target_channel,
-		                        program, bank_lsb, DRUM_ANY_PRESET);
-	}
-
-	/* Capital tone fallback: collect all non-drum presets matching program. */
-	SS_BasicPreset **matches = NULL;
-	size_t match_count = 0;
-	size_t allocated_match_count = 0;
-	SS_BasicPreset *first_preset = NULL;
-
-	for(size_t b = 0; b < fbank_count; b++) {
-		SS_FilteredBank *fb = fbanks[b];
-		if(!fbank_channel_match(fb, target_channel)) continue;
-		if(!first_preset && fb->preset_count > 0) first_preset = &fb->presets[0];
-		for(size_t i = 0; i < fb->preset_count; i++) {
-			SS_BasicPreset *p = &fb->presets[i];
-			if(p->program == program && !ss_preset_is_drum(p)) {
-				size_t new_match_count = match_count + 1;
-				if(new_match_count > allocated_match_count) {
-					allocated_match_count = allocated_match_count ? allocated_match_count * 2 : 16;
-					SS_BasicPreset **new_matches = (SS_BasicPreset **)realloc(
-					matches, allocated_match_count * sizeof(*new_matches));
-					if(!new_matches) {
-						free(matches);
-						return NULL;
-					}
-					matches = new_matches;
+		/* XG drum kit with the same program. */
+		for(size_t i = 0; i < count && !result; i++) {
+			SS_BasicPreset *p = list[i];
+			if(p->program == program && ss_preset_is_xg_drum(p)) result = p;
+		}
+		/* Any matching drum; program 49+ diverges GS/XG (GM2 excepted). */
+		if(!result) {
+			for(size_t i = 0; i < count; i++) {
+				SS_BasicPreset *p = list[i];
+				if(ss_preset_is_drum(p) && p->program == program) {
+					if(isGM2 || p->program < 49) result = p;
+					break;
 				}
-				matches[match_count++] = p;
 			}
 		}
+		/* Any drums preferring XG, then any drum, then any preset. */
+		if(!result) {
+			for(size_t i = 0; i < count && !result; i++)
+				if(ss_preset_is_xg_drum(list[i])) result = list[i];
+		}
+		if(!result) {
+			for(size_t i = 0; i < count && !result; i++)
+				if(ss_preset_is_drum(list[i])) result = list[i];
+		}
+		if(!result) result = list[0];
+		free(list);
+		return result;
 	}
 
-	if(match_count < 1) {
-		free(matches);
-		return first_preset;
+	/* Melodic preset: matching program, non-drum. */
+	SS_BasicPreset **mel = (SS_BasicPreset **)malloc(count * sizeof(*mel));
+	size_t mel_count = 0;
+	if(mel) {
+		for(size_t i = 0; i < count; i++)
+			if(list[i]->program == program && !ss_preset_is_drum(list[i]))
+				mel[mel_count++] = list[i];
 	}
-
-	/* In GS (and GM, which follows it) the LSB selects the map and a missing
-	 * variation stays in its map: prefer the capital tone of the requested
-	 * map over a variation with the same MSB + program. */
+	if(mel_count == 0) {
+		result = list[0];
+		free(mel);
+		free(list);
+		return result;
+	}
 	if(!isXG) {
-		for(size_t i = 0; i < match_count; i++) {
-			if(matches[i]->bank_msb == 0 && matches[i]->bank_lsb == bank_lsb) {
-				SS_BasicPreset *p = matches[i];
-				free(matches);
-				return p;
-			}
+		for(size_t i = 0; i < mel_count && !result; i++)
+			if(mel[i]->bank_msb == 0 && mel[i]->bank_lsb == bank_lsb) result = mel[i];
+	}
+	if(!result) {
+		for(size_t i = 0; i < mel_count && !result; i++) {
+			if(isXG ? mel[i]->bank_lsb == bank_lsb : mel[i]->bank_msb == bank_msb)
+				result = mel[i];
 		}
 	}
-
-	match = NULL;
-	if(isXG) {
-		for(size_t i = 0; i < match_count; i++) {
-			if(matches[i]->bank_lsb == bank_lsb) {
-				match = matches[i];
-				break;
-			}
-		}
-	} else {
-		for(size_t i = 0; i < match_count; i++) {
-			if(matches[i]->bank_msb == bank_msb) {
-				match = matches[i];
-				break;
-			}
-		}
+	if(!result && (bank_lsb != 64 || !isXG)) {
+		const uint16_t bank = bank_msb > bank_lsb ? bank_msb : bank_lsb;
+		for(size_t i = 0; i < mel_count && !result; i++)
+			if(mel[i]->bank_lsb == bank || mel[i]->bank_msb == bank) result = mel[i];
 	}
-
-	if(match) {
-		free(matches);
-		return match;
-	}
-
-	if(bank_lsb != 64 || !isXG) {
-		const unsigned int target = bank_msb > bank_lsb ? bank_msb : bank_lsb;
-		for(size_t i = 0; i < match_count; i++) {
-			SS_BasicPreset *p = matches[i];
-			if(p->bank_lsb == target || p->bank_msb == target) {
-				free(matches);
-				return p;
-			}
-		}
-	}
-
-	match = matches[0];
-	free(matches);
-	return match;
-}
-
-static int compare_presets(const void *a, const void *b) {
+	if(!result) result = mel[0];
+	free(mel);
+	free(list);
+	return result;
+}static int compare_presets(const void *a, const void *b) {
 	SS_BasicPreset *aa = (SS_BasicPreset *)a;
 	SS_BasicPreset *bb = (SS_BasicPreset *)b;
 
