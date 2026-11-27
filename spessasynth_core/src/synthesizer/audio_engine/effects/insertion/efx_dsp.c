@@ -9,6 +9,7 @@
 
 #include "efx_dsp.h"
 #include "peaking_table.h"
+#include "conversion_table.h"
 
 #define FLUSH 1e-30
 
@@ -112,4 +113,71 @@ int ss_efx_peaking_gain(int value) {
 	if(g < 0) g = 0;
 	if(g > 24) g = 24;
 	return g;
+}
+
+/* ── Conversion table ────────────────────────────────────────────────────── */
+
+double ss_efx_conversion(int value, int column) {
+	if(value < 0) value = 0;
+	if(value > 127) value = 127;
+	return CONVERSION_TABLE[value][column];
+}
+double ss_efx_lfo_rate(double hz) {
+	/* Quantize to the hardware's phase increment step. */
+	return (2.0 * floor((hz * 16777216.0) / 16000.0 / 2.0) * 16000.0) / 16777216.0;
+}
+double ss_efx_rate1(int value) {
+	return ss_efx_lfo_rate(ss_efx_conversion(value, SS_EFX_COL_RATE1));
+}
+double ss_efx_rate2(int value) {
+	return ss_efx_lfo_rate(ss_efx_conversion(value, SS_EFX_COL_RATE2));
+}
+
+/* ── Tremolo / auto pan ──────────────────────────────────────────────────── */
+
+#define TREMOLO_SMOOTHER_HZ 50.0
+
+static double tremolo_rest(double depth) {
+	return floor((127.0 - round(128.0 * depth)) / 2.0) / 64.0;
+}
+static double parabolic_sine(double phase) {
+	return 4.0 * phase * (1.0 - fabs(phase));
+}
+
+void ss_efx_tremolo_init(SS_EFXTremolo *t, double sr) {
+	ss_gs_lfo_init(&t->lfo, sr);
+	t->smoothing = 1.0 - exp((-2.0 * M_PI * TREMOLO_SMOOTHER_HZ) / sr);
+	t->pan = false;
+	t->wave = 0;
+	t->depth = 0;
+	t->rest = 1;
+	t->smoothed = 0;
+	t->left = 1;
+	t->right = 1;
+}
+void ss_efx_tremolo_set_pan(SS_EFXTremolo *t, bool pan) { t->pan = pan; }
+void ss_efx_tremolo_set_wave(SS_EFXTremolo *t, int wave) { t->wave = wave; }
+void ss_efx_tremolo_set_rate(SS_EFXTremolo *t, double hz) { ss_gs_lfo_set_rate(&t->lfo, hz); }
+void ss_efx_tremolo_set_depth(SS_EFXTremolo *t, double depth) {
+	t->depth = depth;
+	t->rest = tremolo_rest(depth);
+}
+void ss_efx_tremolo_process(SS_EFXTremolo *t) {
+	const double phase = ss_gs_lfo_process(&t->lfo);
+	double w;
+	switch(t->wave) {
+		case 0: w = 2.0 * fabs(phase) - 1.0; break;   /* triangle */
+		case 1: w = phase >= 0 ? 1.0 : -1.0; break;    /* square */
+		case 2: w = parabolic_sine(phase); break;      /* sine */
+		case 3: w = phase; break;                      /* saw up */
+		default: w = -phase; break;                    /* saw down */
+	}
+	t->smoothed += t->smoothing * (w - t->smoothed);
+	const double up = 0.5 + 0.5 * t->smoothed;
+	t->left = t->depth * up + t->rest;
+	t->right = t->pan ? t->depth * (1.0 - up) + t->rest : t->left;
+}
+void ss_efx_tremolo_clear(SS_EFXTremolo *t) {
+	ss_gs_lfo_clear(&t->lfo);
+	t->smoothed = 0;
 }

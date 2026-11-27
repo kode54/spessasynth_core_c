@@ -12,6 +12,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "../gs_dsp.h"
+
 /* The shared output stage: three 127/128 gains. */
 #define SS_EFX_STAGE_GAIN ((127.0 / 128.0) * (127.0 / 128.0) * (127.0 / 128.0))
 
@@ -42,5 +44,37 @@ void ss_efx_peaking_clear(SS_EFXPeaking *p);
 double ss_efx_level_gain(int level);     /* LEVEL_TABLE[level] / 128 */
 double ss_efx_shelf_gain(int value);     /* clamp(value - 64, -12, 12) dB */
 int ss_efx_peaking_gain(int value);      /* clamp(value - 0x34, 0, 24) */
+
+/* The SC-88Pro conversion table columns. */
+enum {
+	SS_EFX_COL_PRE_DLY = 0, SS_EFX_COL_DLY1, SS_EFX_COL_DLY2, SS_EFX_COL_DLY3,
+	SS_EFX_COL_DLY4, SS_EFX_COL_RATE1, SS_EFX_COL_RATE2, SS_EFX_COL_HF,
+	SS_EFX_COL_CUT, SS_EFX_COL_EQ, SS_EFX_COL_LPF, SS_EFX_COL_MAN,
+	SS_EFX_COL_AZIM, SS_EFX_COL_ACCL
+};
+double ss_efx_conversion(int value, int column);
+double ss_efx_lfo_rate(double hz);       /* quantize to the hardware phase step */
+double ss_efx_rate1(int value);          /* Rate1 column, 0.05-10 Hz */
+double ss_efx_rate2(int value);          /* Rate2 column, 0.05-6.4 Hz */
+
+/* Tremolo / auto pan: an LFO moving the gain of both channels, in phase
+ * (tremolo) or against each other (auto pan). Call process once per sample,
+ * then read left/right. */
+typedef struct {
+	double left, right;
+	SS_GSLfo lfo;
+	double smoothing;
+	bool pan;
+	int wave;
+	double depth, rest, smoothed;
+} SS_EFXTremolo;
+
+void ss_efx_tremolo_init(SS_EFXTremolo *t, double sr);
+void ss_efx_tremolo_set_pan(SS_EFXTremolo *t, bool pan);
+void ss_efx_tremolo_set_wave(SS_EFXTremolo *t, int wave);
+void ss_efx_tremolo_set_rate(SS_EFXTremolo *t, double hz);
+void ss_efx_tremolo_set_depth(SS_EFXTremolo *t, double depth);
+void ss_efx_tremolo_process(SS_EFXTremolo *t);
+void ss_efx_tremolo_clear(SS_EFXTremolo *t);
 
 #endif /* SS_EFX_DSP_H */

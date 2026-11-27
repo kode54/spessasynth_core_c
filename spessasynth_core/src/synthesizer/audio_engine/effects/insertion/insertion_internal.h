@@ -86,6 +86,8 @@ SS_InsertionProcessor *ss_insertion_phaser_create(uint32_t type, uint32_t sample
 SS_InsertionProcessor *ss_insertion_auto_wah_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 SS_InsertionProcessor *ss_insertion_tremolo_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 SS_InsertionProcessor *ss_insertion_auto_pan_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+/* Shared SC-VA tremolo/auto-pan body (pan selects auto pan). */
+SS_InsertionProcessor *ss_insertion_tremolo_pan_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size, bool pan);
 SS_InsertionProcessor *ss_insertion_ph_auto_wah_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 
 /* ── Phaser and AutoWah internals ────────────────────────────────────────── */
