@@ -1,8 +1,12 @@
 /**
  * delay.c
- * A complex delay filter.  Basically a port of delay.ts.
+ * The default GS delay, modeled on the Sound Canvas (as Sound Canvas VA
+ * runs it). Port of upstream effects/gs/implementation/delay.ts: a mono
+ * input through a DC blocker and PRE-LPF into one delay line with three
+ * taps. The center always feeds back at the center time (even at LEVEL
+ * CENTER 0); the left and right taps follow the center time through their
+ * ratios. The send to reverb takes the three taps before LEVEL.
  */
-
 #define _USE_MATH_DEFINES
 #include <math.h>
 #include <stdbool.h>
@@ -16,15 +20,11 @@
 #else
 #include "spessasynth/synthesizer/dsp/delay.h"
 #endif
+#include "../gs_dsp.h"
 
-// SC-8850 manual p.236
-// How nice of Roland to provide the conversion values to ms!
-typedef struct SS_DelayTimeSegment {
-	uint8_t start, end;
-	double time_start, resolution;
-} SS_DelayTimeSegment;
-
-static const SS_DelayTimeSegment delay_time_segments[] = {
+/* SC-8850 manual p.236: DELAY TIME CENTER to ms segments. */
+typedef struct { uint8_t start, end; double time_start, resolution; } TimeSegment;
+static const TimeSegment TIME_SEGMENTS[] = {
 	{ 0x01, 0x14, 0.1, 0.1 },
 	{ 0x14, 0x23, 2.0, 0.2 },
 	{ 0x23, 0x2d, 5.0, 0.5 },
@@ -35,380 +35,268 @@ static const SS_DelayTimeSegment delay_time_segments[] = {
 	{ 0x5a, 0x69, 200.0, 20.0 },
 	{ 0x69, 0x74, 500.0, 50.0 }
 };
-static const size_t delay_time_segments_count = sizeof(delay_time_segments) / sizeof(delay_time_segments[0]);
+#define MAX_TIME_CENTER 0x73
+#define MAX_DELAY_MS 1000.0
+#define FEEDBACK_STEP (124.0 / 8192.0)
+#define RATIO_STEP (1.0 / 24.0)
 
-static const double DELAY_GAIN = 1.66;
+/* TIME_CENTER_MS[value], index 0 is the same 0.1 ms as 1. */
+static double time_center_ms(int value) {
+	if(value < 0) value = 0;
+	if(value > MAX_TIME_CENTER) value = MAX_TIME_CENTER;
+	double ms = 0.1;
+	for(size_t i = 0; i < sizeof(TIME_SEGMENTS) / sizeof(TIME_SEGMENTS[0]); i++) {
+		const TimeSegment *s = &TIME_SEGMENTS[i];
+		if(value >= s->start && value < s->end) {
+			ms = s->time_start + (value - s->start) * s->resolution;
+			break;
+		}
+	}
+	return ms;
+}
+
+typedef struct {
+	unsigned char send_level_to_reverb, pre_lowpass, level_right, level;
+	unsigned char level_center, level_left, feedback;
+	unsigned char time_ratio_right, time_ratio_left, time_center;
+} SS_DelayParams;
+
+struct SS_Delay {
+	SS_DelayParams parameters;
+	double sample_rate;
+	SS_GSSend input;
+	SS_GSDelay line;
+	double gain, reverb_gain, feedback_gain;
+	double delay_center_ms;
+	unsigned delay_center, delay_left, delay_right;
+	double gain_center, gain_left, gain_right;
+	float feedback_sample;
+	int max_buffer_size;
+};
+
+static void delay_update_times(SS_Delay *d) {
+	const double to_samples = d->sample_rate / 1000.0;
+	const double center = d->delay_center_ms;
+	const double left = fmin(MAX_DELAY_MS, center * (d->parameters.time_ratio_left * RATIO_STEP));
+	const double right = fmin(MAX_DELAY_MS, center * (d->parameters.time_ratio_right * RATIO_STEP));
+	long c = lround(center * to_samples); d->delay_center = c < 1 ? 1 : (unsigned)c;
+	long l = lround(left * to_samples); d->delay_left = l < 1 ? 1 : (unsigned)l;
+	long r = lround(right * to_samples); d->delay_right = r < 1 ? 1 : (unsigned)r;
+}
+
+static void delay_clear_line(SS_Delay *d) {
+	ss_gs_delay_clear(&d->line);
+	d->feedback_sample = 0;
+}
 
 SS_Delay *ss_delay_create(double sample_rate, int max_buffer_size) {
-	SS_Delay *delay = (SS_Delay *)calloc(1, sizeof(*delay));
-	if(!delay) return NULL;
+	SS_Delay *d = (SS_Delay *)calloc(1, sizeof(*d));
+	if(!d) return NULL;
+	d->sample_rate = sample_rate;
+	d->max_buffer_size = max_buffer_size;
+	ss_gs_send_init(&d->input, sample_rate);
+	ss_gs_delay_init(&d->line, (unsigned)ceil(MAX_DELAY_MS * sample_rate / 1000.0));
 
-	/* constructed preset */
-	/*delay->parameters.send_level_to_reverb = 0;
-	delay->parameters.pre_lowpass = 0;
-	delay->parameters.level_right = 0;*/
-	delay->parameters.level = 64;
-	delay->parameters.level_center = 127;
-	/*delay->parameters.level_left = 0;*/
-	delay->parameters.feedback = 16;
-	/*delay->parameters.time_ratio_right = 0;
-	delay->parameters.time_ratio_left = 0;*/
-	delay->parameters.time_center = 12;
-
-	delay->sample_rate = sample_rate;
-	delay->max_buffer_size = max_buffer_size;
-
-	delay->delay_center_output = (float *)calloc(max_buffer_size, sizeof(float));
-	if(!delay->delay_center_output) goto out_of_memory;
-	delay->delay_pre_lpf = (float *)calloc(max_buffer_size, sizeof(float));
-	if(!delay->delay_pre_lpf) goto out_of_memory;
-
-	delay->delay_center_time = 0.34 * sample_rate;
-
-	/* All delays are capped at 1s */
-	const int i_sample_rate = (int)round(sample_rate);
-	delay->delayCenter = ss_delay_line_create(i_sample_rate);
-	if(!delay->delayCenter) goto out_of_memory;
-	delay->delayLeft = ss_delay_line_create(i_sample_rate);
-	if(!delay->delayLeft) goto out_of_memory;
-	delay->delayRight = ss_delay_line_create(i_sample_rate);
-	if(!delay->delayRight) goto out_of_memory;
-
-	return delay;
-
-out_of_memory:
-	ss_delay_free(delay);
-	return NULL;
+	/* reset() defaults */
+	d->gain = 1;
+	d->parameters.level = (unsigned char)SS_GS_LEVEL_UNITY;
+	ss_delay_set_pre_lowpass(d, 0);
+	ss_delay_set_time_center(d, 97);
+	ss_delay_set_time_ratio_left(d, 1);
+	ss_delay_set_time_ratio_right(d, 1);
+	ss_delay_set_level_center(d, 127);
+	ss_delay_set_level_left(d, 0);
+	ss_delay_set_level_right(d, 0);
+	ss_delay_set_feedback(d, 80);
+	ss_delay_set_send_level_to_reverb(d, 0);
+	return d;
 }
 
-void ss_delay_clear(SS_Delay *delay) {
-	if(!delay || !delay->delay_center_output || !delay->delay_pre_lpf) return;
-	memset(delay->delay_center_output, 0, delay->max_buffer_size * sizeof(float));
-	memset(delay->delay_pre_lpf, 0, delay->max_buffer_size * sizeof(float));
-	ss_delay_line_clear(delay->delayCenter);
-	ss_delay_line_clear(delay->delayLeft);
-	ss_delay_line_clear(delay->delayRight);
+void ss_delay_clear(SS_Delay *d) {
+	if(!d) return;
+	ss_gs_send_clear(&d->input);
+	delay_clear_line(d);
 }
 
-void ss_delay_free(SS_Delay *delay) {
-	if(!delay) return;
-	free(delay->delay_center_output);
-	free(delay->delay_pre_lpf);
-	ss_delay_line_free(delay->delayCenter);
-	ss_delay_line_free(delay->delayLeft);
-	ss_delay_line_free(delay->delayRight);
-	free(delay);
+void ss_delay_free(SS_Delay *d) {
+	if(!d) return;
+	ss_gs_delay_free(&d->line);
+	free(d);
 }
 
-void ss_delay_set_send_level_to_reverb(SS_Delay *delay, unsigned char value) {
-	delay->parameters.send_level_to_reverb = value;
-	delay->reverb_gain = (double)value / 127.0;
+void ss_delay_set_level(SS_Delay *d, unsigned char value) {
+	if(!d) return;
+	d->parameters.level = value;
+	d->gain = (double)value / SS_GS_LEVEL_UNITY;
+}
+void ss_delay_set_send_level_to_reverb(SS_Delay *d, unsigned char value) {
+	if(!d) return;
+	d->parameters.send_level_to_reverb = value;
+	d->reverb_gain = (double)value / SS_GS_GAIN_SCALE;
+}
+void ss_delay_set_pre_lowpass(SS_Delay *d, unsigned char value) {
+	if(!d) return;
+	d->parameters.pre_lowpass = value;
+	ss_gs_send_pre_lp(&d->input, value);
+}
+void ss_delay_set_level_center(SS_Delay *d, unsigned char value) {
+	if(!d) return;
+	d->parameters.level_center = value;
+	d->gain_center = (double)value / SS_GS_GAIN_SCALE;
+}
+void ss_delay_set_level_left(SS_Delay *d, unsigned char value) {
+	if(!d) return;
+	d->parameters.level_left = value;
+	d->gain_left = (double)value / SS_GS_GAIN_SCALE;
+}
+void ss_delay_set_level_right(SS_Delay *d, unsigned char value) {
+	if(!d) return;
+	d->parameters.level_right = value;
+	d->gain_right = (double)value / SS_GS_GAIN_SCALE;
+}
+void ss_delay_set_feedback(SS_Delay *d, unsigned char value) {
+	if(!d) return;
+	d->parameters.feedback = value;
+	/* 64 is no feedback; below it the phase is inverted. */
+	d->feedback_gain = ((double)value - 64.0) * FEEDBACK_STEP;
+}
+void ss_delay_set_time_center(SS_Delay *d, unsigned char value) {
+	if(!d) return;
+	if(value != d->parameters.time_center) delay_clear_line(d);
+	d->parameters.time_center = value;
+	d->delay_center_ms = time_center_ms(value);
+	delay_update_times(d);
+}
+void ss_delay_set_time_ratio_left(SS_Delay *d, unsigned char value) {
+	if(!d) return;
+	d->parameters.time_ratio_left = value;
+	delay_update_times(d);
+}
+void ss_delay_set_time_ratio_right(SS_Delay *d, unsigned char value) {
+	if(!d) return;
+	d->parameters.time_ratio_right = value;
+	delay_update_times(d);
 }
 
-void ss_delay_set_pre_lowpass(SS_Delay *delay, unsigned char value) {
-	delay->parameters.pre_lowpass = value;
-
-	// GS sure loves weird mappings, huh?
-	// Maps to around 8000-300 Hz
-	delay->preLPFfc = 8000.0 * pow(0.63, (double)value);
-	const double decay = exp((double)((-2.0 * M_PI * delay->preLPFfc) / delay->sample_rate));
-	delay->preLPFa = 1.0 - decay;
-}
-
-static void ss_delay_update_gain(SS_Delay *delay) {
-	delay->delayCenter->gain = (double)delay->parameters.level_center / 127.0;
-	delay->delayLeft->gain = (double)delay->parameters.level_left / 127.0;
-	delay->delayRight->gain = (double)delay->parameters.level_right / 127.0;
-}
-
-void ss_delay_set_level_right(SS_Delay *delay, unsigned char value) {
-	delay->parameters.level_right = value;
-	ss_delay_update_gain(delay);
-}
-
-void ss_delay_set_level(SS_Delay *delay, unsigned char value) {
-	delay->parameters.level = value;
-	delay->gain = ((double)value / 127.0) * DELAY_GAIN;
-}
-
-void ss_delay_set_level_center(SS_Delay *delay, unsigned char value) {
-	delay->parameters.level_center = value;
-	ss_delay_update_gain(delay);
-}
-
-void ss_delay_set_level_left(SS_Delay *delay, unsigned char value) {
-	delay->parameters.level_left = value;
-	ss_delay_update_gain(delay);
-}
-
-void ss_delay_set_feedback(SS_Delay *delay, unsigned char value) {
-	delay->parameters.feedback = value;
-
-	/* Only the center delay has feedback */
-	delay->delayLeft->feedback = delay->delayRight->feedback = 0;
-	/* -64 means max at inverted phase, so feedback of -1 it is!
-	 * Use 66 for it to not be infinite
-	 */
-	delay->delayCenter->feedback = ((float)value - 64.0f) / 66.0f;
-}
-
-void ss_delay_set_time_ratio_right(SS_Delay *delay, unsigned char value) {
-	delay->parameters.time_ratio_right = value;
-
-	/* DELAY TIME RATIO LEFT and DELAY TIME RATIO RIGHT specify the ratio in relation to DELAY TIME CENTER.
-	 * The resolution is 100/24(%).
-	 * Turn that into multiplier
-	 */
-	delay->delay_right_multiplier = (double)value * (100.0 / 2400.0);
-	ss_delay_line_set_time(delay->delayRight, delay->delay_center_time * delay->delay_right_multiplier);
-}
-
-void ss_delay_set_time_ratio_left(SS_Delay *delay, unsigned char value) {
-	delay->parameters.time_ratio_left = value;
-
-	/* DELAY TIME RATIO LEFT and DELAY TIME RATIO RIGHT specify the ratio in relation to DELAY TIME CENTER.
-	 * The resolution is 100/24(%).
-	 * Turn that into multiplier
-	 */
-	delay->delay_left_multiplier = (double)value * (100.0 / 2400.0);
-	ss_delay_line_set_time(delay->delayLeft, delay->delay_center_time * delay->delay_left_multiplier);
-}
-
-void ss_delay_set_time_center(SS_Delay *delay, unsigned char value) {
-	delay->parameters.time_center = value;
-
-	double delayMs = 0.1;
-	for(size_t i = 0; i < delay_time_segments_count; i++) {
-		const SS_DelayTimeSegment *segment = &delay_time_segments[i];
-		if(value >= segment->start && value < segment->end) {
-			delayMs =
-			segment->time_start +
-			(value - segment->start) * segment->resolution;
-			break;
-		}
-	}
-	delay->delay_center_time = delay->sample_rate * (delayMs / 1000.0);
-	if(delay->delay_center_time < 2.0) delay->delay_center_time = 2.0;
-
-	ss_delay_line_set_time(delay->delayCenter, delay->delay_center_time);
-	ss_delay_line_set_time(delay->delayLeft, delay->delay_center_time * delay->delay_left_multiplier);
-	ss_delay_line_set_time(delay->delayRight, delay->delay_center_time * delay->delay_right_multiplier);
-}
-
-void ss_delay_set_macro(SS_Delay *delay, unsigned char value) {
-	// SC-8850 manual page 85
-	ss_delay_set_level(delay, 64);
-	ss_delay_set_pre_lowpass(delay, 0);
-	ss_delay_set_send_level_to_reverb(delay, 0);
-	ss_delay_set_level_right(delay, 0);
-	ss_delay_set_level_left(delay, 0);
-	ss_delay_set_level_center(delay, 127);
+void ss_delay_set_macro(SS_Delay *d, unsigned char value) {
+	if(!d) return;
+	/* SC-8850 manual page 85 */
+	ss_delay_set_level(d, 64);
+	ss_delay_set_pre_lowpass(d, 0);
+	ss_delay_set_send_level_to_reverb(d, 0);
+	ss_delay_set_level_right(d, 0);
+	ss_delay_set_level_left(d, 0);
+	ss_delay_set_level_center(d, 127);
 	switch(value) {
-		/**
-		 * DELAY MACRO is a macro parameter that allows global setting of delay parameters. When you select the delay type with DELAY MACRO, each delay parameter will be set to their most
-		 * suitable value.
-		 *
-		 * Delay1, Delay2, Delay3
-		 * These are conventional delays. 1, 2 and 3 have progressively longer delay times.
-		 * Delay4
-		 * This is a delay with a rather short delay time.
-		 * Pan Delay1. Pan Delay2. Pan Delay3
-		 * The delay sound moves between left and right. This is effective when listening in
-		 * stereo. 1, 2 and 3 have progressively longer delay times.
-		 * Pan Delay4
-		 * This is a rather short delay with the delayed sound moving between left and
-		 * right.
-		 * It is effective when listening in stereo.
-		 * Dly To Rev
-		 * Reverb is added to the delay sound, which moves between left and right.
-		 * It is effective when listening in stereo.
-		 * PanRepeat
-		 * The delay sound moves between left and right,
-		 * but the pan positioning is different from the effects listed above.
-		 * It is effective when listening in stereo.
-		 */
-		case 0: {
-			/* Delay1 */
-			ss_delay_set_time_center(delay, 97);
-			ss_delay_set_time_ratio_right(delay, 1);
-			ss_delay_set_time_ratio_left(delay, 1);
-			ss_delay_set_feedback(delay, 80);
+		case 0: /* Delay1 */
+			ss_delay_set_time_center(d, 97);
+			ss_delay_set_time_ratio_right(d, 1);
+			ss_delay_set_time_ratio_left(d, 1);
+			ss_delay_set_feedback(d, 80);
 			break;
-		}
-
-		case 1: {
-			/* Delay2 */
-			ss_delay_set_time_center(delay, 106);
-			ss_delay_set_time_ratio_right(delay, 1);
-			ss_delay_set_time_ratio_left(delay, 1);
-			ss_delay_set_feedback(delay, 80);
+		case 1: /* Delay2 */
+			ss_delay_set_time_center(d, 106);
+			ss_delay_set_time_ratio_right(d, 1);
+			ss_delay_set_time_ratio_left(d, 1);
+			ss_delay_set_feedback(d, 80);
 			break;
-		}
-
-		case 2: {
-			/* Delay3 */
-			ss_delay_set_time_center(delay, 115);
-			ss_delay_set_time_ratio_right(delay, 1);
-			ss_delay_set_time_ratio_left(delay, 1);
-			ss_delay_set_feedback(delay, 72);
+		case 2: /* Delay3 */
+			ss_delay_set_time_center(d, 115);
+			ss_delay_set_time_ratio_right(d, 1);
+			ss_delay_set_time_ratio_left(d, 1);
+			ss_delay_set_feedback(d, 72);
 			break;
-		}
-
-		case 3: {
-			/* Delay4 */
-			ss_delay_set_time_center(delay, 83);
-			ss_delay_set_time_ratio_right(delay, 1);
-			ss_delay_set_time_ratio_left(delay, 1);
-			ss_delay_set_feedback(delay, 72);
+		case 3: /* Delay4 */
+			ss_delay_set_time_center(d, 83);
+			ss_delay_set_time_ratio_right(d, 1);
+			ss_delay_set_time_ratio_left(d, 1);
+			ss_delay_set_feedback(d, 72);
 			break;
-		}
-
-		case 4: {
-			/* PanDelay1 */
-			ss_delay_set_time_center(delay, 105);
-			ss_delay_set_time_ratio_left(delay, 12);
-			ss_delay_set_time_ratio_right(delay, 24);
-			ss_delay_set_level_center(delay, 0);
-			ss_delay_set_level_left(delay, 125);
-			ss_delay_set_level_right(delay, 60);
-			ss_delay_set_feedback(delay, 74);
+		case 4: /* PanDelay1 */
+			ss_delay_set_time_center(d, 105);
+			ss_delay_set_time_ratio_left(d, 12);
+			ss_delay_set_time_ratio_right(d, 24);
+			ss_delay_set_level_center(d, 0);
+			ss_delay_set_level_left(d, 125);
+			ss_delay_set_level_right(d, 60);
+			ss_delay_set_feedback(d, 74);
 			break;
-		}
-
-		case 5: {
-			/* PanDelay2 */
-			ss_delay_set_time_center(delay, 109);
-			ss_delay_set_time_ratio_left(delay, 12);
-			ss_delay_set_time_ratio_right(delay, 24);
-			ss_delay_set_level_center(delay, 0);
-			ss_delay_set_level_left(delay, 125);
-			ss_delay_set_level_right(delay, 60);
-			ss_delay_set_feedback(delay, 71);
+		case 5: /* PanDelay2 */
+			ss_delay_set_time_center(d, 109);
+			ss_delay_set_time_ratio_left(d, 12);
+			ss_delay_set_time_ratio_right(d, 24);
+			ss_delay_set_level_center(d, 0);
+			ss_delay_set_level_left(d, 125);
+			ss_delay_set_level_right(d, 60);
+			ss_delay_set_feedback(d, 71);
 			break;
-		}
-
-		case 6: {
-			/* PanDelay3 */
-			ss_delay_set_time_center(delay, 115);
-			ss_delay_set_time_ratio_left(delay, 12);
-			ss_delay_set_time_ratio_right(delay, 24);
-			ss_delay_set_level_center(delay, 0);
-			ss_delay_set_level_left(delay, 120);
-			ss_delay_set_level_right(delay, 64);
-			ss_delay_set_feedback(delay, 73);
+		case 6: /* PanDelay3 */
+			ss_delay_set_time_center(d, 115);
+			ss_delay_set_time_ratio_left(d, 12);
+			ss_delay_set_time_ratio_right(d, 24);
+			ss_delay_set_level_center(d, 0);
+			ss_delay_set_level_left(d, 120);
+			ss_delay_set_level_right(d, 64);
+			ss_delay_set_feedback(d, 73);
 			break;
-		}
-
-		case 7: {
-			/* PanDelay4 */
-			ss_delay_set_time_center(delay, 93);
-			ss_delay_set_time_ratio_left(delay, 12);
-			ss_delay_set_time_ratio_right(delay, 24);
-			ss_delay_set_level_center(delay, 0);
-			ss_delay_set_level_left(delay, 120);
-			ss_delay_set_level_right(delay, 64);
-			ss_delay_set_feedback(delay, 72);
+		case 7: /* PanDelay4 */
+			ss_delay_set_time_center(d, 93);
+			ss_delay_set_time_ratio_left(d, 12);
+			ss_delay_set_time_ratio_right(d, 24);
+			ss_delay_set_level_center(d, 0);
+			ss_delay_set_level_left(d, 120);
+			ss_delay_set_level_right(d, 64);
+			ss_delay_set_feedback(d, 72);
 			break;
-		}
-
-		case 8: {
-			/* DelayToReverb */
-			ss_delay_set_time_center(delay, 109);
-			ss_delay_set_time_ratio_left(delay, 12);
-			ss_delay_set_time_ratio_right(delay, 24);
-			ss_delay_set_level_center(delay, 0);
-			ss_delay_set_level_left(delay, 114);
-			ss_delay_set_level_right(delay, 60);
-			ss_delay_set_feedback(delay, 61);
-			ss_delay_set_send_level_to_reverb(delay, 36);
+		case 8: /* DelayToReverb */
+			ss_delay_set_time_center(d, 109);
+			ss_delay_set_time_ratio_left(d, 12);
+			ss_delay_set_time_ratio_right(d, 24);
+			ss_delay_set_level_center(d, 0);
+			ss_delay_set_level_left(d, 114);
+			ss_delay_set_level_right(d, 60);
+			ss_delay_set_feedback(d, 61);
+			ss_delay_set_send_level_to_reverb(d, 36);
 			break;
-		}
-
-		case 9: {
-			/* PanRepeat */
-			ss_delay_set_time_center(delay, 110);
-			ss_delay_set_time_ratio_left(delay, 21);
-			ss_delay_set_time_ratio_right(delay, 32);
-			ss_delay_set_level_center(delay, 97);
-			ss_delay_set_level_left(delay, 127);
-			ss_delay_set_level_right(delay, 67);
-			ss_delay_set_feedback(delay, 40);
+		case 9: /* PanRepeat */
+			ss_delay_set_time_center(d, 110);
+			ss_delay_set_time_ratio_left(d, 21);
+			ss_delay_set_time_ratio_right(d, 32);
+			ss_delay_set_level_center(d, 97);
+			ss_delay_set_level_left(d, 127);
+			ss_delay_set_level_right(d, 67);
+			ss_delay_set_feedback(d, 40);
 			break;
-		}
-
-		default: {
-			/* Check for invalid macros
-			 * Testcase: 18 - Dichromatic Lotus Butterfly ~ Ancients (ZUN).mid
-			 */
+		default:
 			return;
-		}
 	}
 }
 
-void ss_delay_process(SS_Delay *delay,
-                      const float *input,
-                      float *outputL, float *outputR,
-                      float *reverb,
+void ss_delay_process(SS_Delay *d, const float *input,
+                      float *outputL, float *outputR, float *reverb,
                       int sample_count) {
-	const float *delayIn;
-	if(delay->parameters.pre_lowpass > 0) {
-		float *preLPF = delay->delay_pre_lpf;
-		double z = delay->preLPFz;
-		const double a = delay->preLPFa;
-		for(int i = 0; i < sample_count; i++) {
-			const double x = input[i];
-			z += a * (x - z);
-			preLPF[i] = (float)z;
-		}
-		delay->preLPFz = z;
-		delayIn = preLPF;
-	} else {
-		delayIn = input;
-	}
+	if(!d) return;
+	const double gain = d->gain;
+	const double reverb_gain = d->reverb_gain;
+	const double feedback_gain = d->feedback_gain;
+	const double gain_center = d->gain_center;
+	const double gain_left = d->gain_left;
+	const double gain_right = d->gain_right;
+	const unsigned delay_center = d->delay_center;
+	const unsigned delay_left = d->delay_left;
+	const unsigned delay_right = d->delay_right;
+	float feedback_sample = d->feedback_sample;
 
-	/*
-	Connections are:
-	Input connects to all delays,
-	center connects to both output and stereo delays,
-	stereo delays only connect to the output.
-	Also level is separate from reverb send level,
-	i.e. level = 0 and reverb send level = 127 will still send sound to reverb.
-	 */
-	const double gain = delay->gain;
-	const double reverbGain = delay->reverb_gain;
-
-	/* Process center first */
-	ss_delay_line_process(delay->delayCenter, delayIn, delay->delay_center_output, sample_count);
-
-	/* Mix into output */
-	float *center = delay->delay_center_output;
 	for(int i = 0; i < sample_count; i++) {
-		const double sample = (double)center[i];
-		reverb[i] = (float)((double)reverb[i] + sample * reverbGain);
-		const double outSample = sample * gain;
-		outputL[i] = (float)((double)outputL[i] + outSample);
-		outputR[i] = (float)((double)outputR[i] + outSample);
+		ss_gs_delay_write(&d->line,
+			ss_gs_send_process(&d->input, input[i]) + feedback_sample * (float)feedback_gain);
+		feedback_sample = ss_gs_delay_read(&d->line, delay_center);
+		const double center = feedback_sample * gain_center;
+		const double left = ss_gs_delay_read(&d->line, delay_left) * gain_left;
+		const double right = ss_gs_delay_read(&d->line, delay_right) * gain_right;
+		outputL[i] += (float)((left + center) * gain);
+		outputR[i] += (float)((right + center) * gain);
+		if(reverb) reverb[i] += (float)((left + right + center) * reverb_gain);
 	}
-
-	/* Add input into delay (stereo delays take input from both) */
-	for(int i = 0; i < sample_count; i++) {
-		center[i] += input[i];
-	}
-
-	/* Process stereo delays (reuse preLPF array as delays overwrite samples) */
-	float *stereoOut = delay->delay_pre_lpf;
-	/* Left */
-	ss_delay_line_process(delay->delayLeft, center, stereoOut, sample_count);
-	for(int i = 0; i < sample_count; i++) {
-		const double sample = (double)stereoOut[i];
-		outputL[i] = (float)((double)outputL[i] + sample * gain);
-		reverb[i] = (float)((double)reverb[i] + sample * reverbGain);
-	}
-	/* Right */
-	ss_delay_line_process(delay->delayRight, center, stereoOut, sample_count);
-	for(int i = 0; i < sample_count; i++) {
-		const double sample = (double)stereoOut[i];
-		outputR[i] = (float)((double)outputR[i] + sample * gain);
-		reverb[i] = (float)((double)reverb[i] + sample * reverbGain);
-	}
+	d->feedback_sample = feedback_sample;
 }
