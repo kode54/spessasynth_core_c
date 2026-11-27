@@ -1,0 +1,57 @@
+/*
+ * xg_variation.c
+ * The XG variation effect block. Port of upstream effects/xg/implementation/
+ * variation.ts. The variation reuses the reverb/chorus programs (with
+ * variation=true) and adds the variation-only programs (delays here; early
+ * reflections, karaoke, modulation and distortion families land with their
+ * DSP ports). Default type DELAY L,C,R; unknown types fall back to THRU.
+ */
+#include <stdlib.h>
+
+#include "xg_dsp_creates.h"
+#include "xg_variation_program.h"
+#include "spessasynth/synthesizer/dsp/xg_effect.h"
+
+#define REV_MEM 27187
+#define CHO_MEM 32768
+#define VAR_MEM XG_VAR_MEMORY_SIZE
+
+static const SS_XGEffectEntry XG_VARIATION_MAP[] = {
+	{ 0x0000, ss_xg_no_effect_create, 0 },
+	/* Reverb family (shared programs). */
+	{ 0x0100, rev_hall1, REV_MEM },
+	{ 0x0101, rev_hall2, REV_MEM },
+	{ 0x0200, rev_room1, REV_MEM },
+	{ 0x0201, rev_room2, REV_MEM },
+	{ 0x0202, rev_room3, REV_MEM },
+	{ 0x0300, rev_stage1, REV_MEM },
+	{ 0x0301, rev_stage2, REV_MEM },
+	{ 0x0400, rev_plate, REV_MEM },
+	/* Delay family (variation-only). */
+	{ 0x0500, ss_xg_delay_lcr_create, VAR_MEM },
+	{ 0x0600, ss_xg_delay_lr_create, VAR_MEM },
+	{ 0x0700, ss_xg_echo_create, VAR_MEM },
+	{ 0x0800, ss_xg_cross_delay_create, VAR_MEM },
+	/* Thru. */
+	{ 0x4000, ss_xg_thru_create, 0 },
+	/* Chorus / celeste / flanger family (shared programs). */
+	{ 0x4100, cho_chorus1, CHO_MEM },
+	{ 0x4101, cho_chorus2, CHO_MEM },
+	{ 0x4102, cho_chorus3, CHO_MEM },
+	{ 0x4108, cho_chorus4, CHO_MEM },
+	{ 0x4200, cho_celeste1, CHO_MEM },
+	{ 0x4201, cho_celeste2, CHO_MEM },
+	{ 0x4202, cho_celeste3, CHO_MEM },
+	{ 0x4208, cho_celeste4, CHO_MEM },
+	{ 0x4300, cho_flanger1, CHO_MEM },
+	{ 0x4301, cho_flanger2, CHO_MEM },
+	{ 0x4308, cho_flanger3, CHO_MEM },
+};
+
+SS_XGEffectBlock *ss_xg_variation_block_new(double sample_rate, int max_buffer_size) {
+	SS_XGEffectBlock *b = (SS_XGEffectBlock *)calloc(1, sizeof(*b));
+	if(!b) return NULL;
+	ss_xg_block_init(b, XG_VARIATION_MAP, sizeof(XG_VARIATION_MAP) / sizeof(XG_VARIATION_MAP[0]),
+	                 ss_xg_thru_create, 0x0500, sample_rate, max_buffer_size, true);
+	return b;
+}

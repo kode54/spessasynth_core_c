@@ -459,7 +459,7 @@ static void rev_proc_free(SS_XGEffectProcessor *self) { free(self); }
 
 /* One create function per preset, generated into the effect map. */
 #define REV_CREATE_FN(name, idx) \
-	static SS_XGEffectProcessor *name(double sr, int mb, float *mem, bool var) { \
+	SS_XGEffectProcessor *name(double sr, int mb, float *mem, bool var) { \
 		SS_XGEffectProcessor *p = rev_create(&XG_REVERB_PRESETS[idx], sr, mb, mem, var); \
 		if(p) { p->reset = rev_proc_reset; p->set_parameter = rev_proc_set; \
 		        p->process = rev_proc_process; p->free = rev_proc_free; \

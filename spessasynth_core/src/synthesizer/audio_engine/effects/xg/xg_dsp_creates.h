@@ -1,0 +1,64 @@
+/*
+ * xg_dsp_creates.h
+ * Internal per-type XG DSP create functions, shared between the reverb/chorus
+ * blocks and the variation block (which reuses those programs with
+ * variation=true). Not part of the public API.
+ */
+#ifndef SS_XG_DSP_CREATES_H
+#define SS_XG_DSP_CREATES_H
+
+#include "spessasynth/synthesizer/dsp/xg_effect.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Reverb programs (xg_reverb.c). */
+SS_XGEffectProcessor *rev_hall1(double, int, float *, bool);
+SS_XGEffectProcessor *rev_hall2(double, int, float *, bool);
+SS_XGEffectProcessor *rev_hall_m(double, int, float *, bool);
+SS_XGEffectProcessor *rev_hall_l(double, int, float *, bool);
+SS_XGEffectProcessor *rev_room1(double, int, float *, bool);
+SS_XGEffectProcessor *rev_room2(double, int, float *, bool);
+SS_XGEffectProcessor *rev_room3(double, int, float *, bool);
+SS_XGEffectProcessor *rev_room_s(double, int, float *, bool);
+SS_XGEffectProcessor *rev_room_m(double, int, float *, bool);
+SS_XGEffectProcessor *rev_room_l(double, int, float *, bool);
+SS_XGEffectProcessor *rev_stage1(double, int, float *, bool);
+SS_XGEffectProcessor *rev_stage2(double, int, float *, bool);
+SS_XGEffectProcessor *rev_plate(double, int, float *, bool);
+SS_XGEffectProcessor *rev_gm_plate(double, int, float *, bool);
+SS_XGEffectProcessor *rev_white_room(double, int, float *, bool);
+SS_XGEffectProcessor *rev_tunnel(double, int, float *, bool);
+SS_XGEffectProcessor *rev_basement(double, int, float *, bool);
+
+/* Chorus programs (xg_chorus.c). */
+SS_XGEffectProcessor *cho_chorus1(double, int, float *, bool);
+SS_XGEffectProcessor *cho_chorus2(double, int, float *, bool);
+SS_XGEffectProcessor *cho_chorus3(double, int, float *, bool);
+SS_XGEffectProcessor *cho_chorus4(double, int, float *, bool);
+SS_XGEffectProcessor *cho_gm_chorus1(double, int, float *, bool);
+SS_XGEffectProcessor *cho_gm_chorus2(double, int, float *, bool);
+SS_XGEffectProcessor *cho_gm_chorus3(double, int, float *, bool);
+SS_XGEffectProcessor *cho_gm_chorus4(double, int, float *, bool);
+SS_XGEffectProcessor *cho_fb_chorus(double, int, float *, bool);
+SS_XGEffectProcessor *cho_celeste1(double, int, float *, bool);
+SS_XGEffectProcessor *cho_celeste2(double, int, float *, bool);
+SS_XGEffectProcessor *cho_celeste3(double, int, float *, bool);
+SS_XGEffectProcessor *cho_celeste4(double, int, float *, bool);
+SS_XGEffectProcessor *cho_flanger1(double, int, float *, bool);
+SS_XGEffectProcessor *cho_flanger2(double, int, float *, bool);
+SS_XGEffectProcessor *cho_flanger3(double, int, float *, bool);
+SS_XGEffectProcessor *cho_gm_flanger(double, int, float *, bool);
+
+/* Variation delay programs (xg_delay.c). */
+SS_XGEffectProcessor *ss_xg_delay_lcr_create(double, int, float *, bool);
+SS_XGEffectProcessor *ss_xg_delay_lr_create(double, int, float *, bool);
+SS_XGEffectProcessor *ss_xg_echo_create(double, int, float *, bool);
+SS_XGEffectProcessor *ss_xg_cross_delay_create(double, int, float *, bool);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* SS_XG_DSP_CREATES_H */

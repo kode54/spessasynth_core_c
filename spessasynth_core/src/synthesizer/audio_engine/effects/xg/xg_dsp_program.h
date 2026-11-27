@@ -60,7 +60,7 @@ typedef struct SS_XGDSPProgram {
 
 	/* Per-program preset and converter lists. */
 	const uint16_t *words;
-	const uint8_t *defaults;
+	const uint16_t *defaults;
 	const uint8_t *coefficient_list;
 	size_t coefficient_list_count;
 	const uint8_t *address_list;
@@ -80,6 +80,23 @@ typedef struct SS_XGDSPProgram {
 	/* Called after every coefficient push (upstream's virtual pushCoefficients);
 	 * the chorus derives its integer LFO parameters here. NULL for most. */
 	void (*push_hook)(struct SS_XGDSPProgram *p, const uint8_t *list, int count, int offset);
+
+	/* Variation programs (XGVariationProgram): prepare_input fills var_input_*
+	 * from the block input, render runs the routine on it. process is the
+	 * generic variation flow (xg_variation_process). */
+	float *var_input_left;
+	float *var_input_right;
+	double var_eq_state[6];
+	uint32_t lfo_phase;
+	int lfo_step, lfo_step2;
+	int lfo_offset1, lfo_offset2, lfo_offset3, lfo_offset4, lfo_offset5, lfo_offset6;
+	void (*prepare_input)(struct SS_XGDSPProgram *p, const float *input_left,
+	                      const float *input_right, int sample_count, float gain);
+	void (*render)(struct SS_XGDSPProgram *p, float *output_left, float *output_right,
+	               int sample_count, float output_gain);
+	/* Coefficients the category's rules never write; preserved across pushes. */
+	const uint8_t *unwritten;
+	size_t unwritten_count;
 } SS_XGDSPProgram;
 
 /* Rounding helpers matching the original's x87 24-bit truncating FPU. */

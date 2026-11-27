@@ -365,7 +365,7 @@ static void cho_proc_free(SS_XGEffectProcessor *self) {
 }
 
 #define CHO_CREATE_FN(name, idx) \
-	static SS_XGEffectProcessor *name(double sr, int mb, float *mem, bool var) { \
+	SS_XGEffectProcessor *name(double sr, int mb, float *mem, bool var) { \
 		SS_XGEffectProcessor *p = cho_create(&XG_CHORUS_PRESETS[idx], sr, mb, mem, var); \
 		if(p) { p->reset = cho_proc_reset; p->set_parameter = cho_proc_set; \
 		        p->process = cho_proc_process; p->free = cho_proc_free; \

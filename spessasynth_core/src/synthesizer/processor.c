@@ -168,7 +168,7 @@ SS_Processor *ss_processor_create(uint32_t sample_rate,
 	 * for now each block falls back to Thru. */
 	proc->xg_reverb = ss_xg_reverb_block_new((double)sample_rate, SS_MAX_SOUND_CHUNK);
 	proc->xg_chorus = ss_xg_chorus_block_new((double)sample_rate, SS_MAX_SOUND_CHUNK);
-	proc->xg_variation = ss_xg_block_new((double)sample_rate, SS_MAX_SOUND_CHUNK, true);
+	proc->xg_variation = ss_xg_variation_block_new((double)sample_rate, SS_MAX_SOUND_CHUNK);
 	for(int i = 0; i < SS_XG_INSERTION_COUNT; i++)
 		proc->xg_insertion[i] = ss_xg_block_new((double)sample_rate, SS_MAX_SOUND_CHUNK, true);
 
@@ -517,6 +517,10 @@ static void ss_processor_render_xg(SS_Processor *proc,
 	for(int i = 0; i < proc->channel_count; i++) {
 		SS_MIDIChannel *ch = proc->midi_channels[i];
 		if(!ch || ch->system_params.is_muted || ch->voice_count == 0) continue;
+		/* The variation insertion part is rendered once below (its output is
+		 * replaced by the effect), not mixed dry here. */
+		if(fx && proc->xg_variation_insertion && i == proc->xg_variation->part_number)
+			continue;
 
 		if(fx && ch->midi_params.xg_insertion_assigned &&
 		   ch->midi_params.xg_insertion_number >= 0 &&

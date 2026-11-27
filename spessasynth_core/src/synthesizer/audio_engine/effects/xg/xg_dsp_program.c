@@ -118,6 +118,9 @@ void xg_program_update_connection(SS_XGDSPProgram *p, bool is_insertion) {
 }
 
 void xg_push_coefficients(SS_XGDSPProgram *p, const uint8_t *list, int count, int offset) {
+	float kept[32];
+	if(p->unwritten_count)
+		for(size_t i = 0; i < p->unwritten_count; i++) kept[i] = p->coefficients[p->unwritten[i]];
 	if(p->push_enabled) {
 		const int mode_offset = p->category * XG_COEFFICIENT_COUNT;
 		for(int i = offset; i < offset + count; i++) {
@@ -128,6 +131,8 @@ void xg_push_coefficients(SS_XGDSPProgram *p, const uint8_t *list, int count, in
 		}
 	}
 	if(p->push_hook) p->push_hook(p, list, count, offset);
+	if(p->unwritten_count)
+		for(size_t i = 0; i < p->unwritten_count; i++) p->coefficients[p->unwritten[i]] = kept[i];
 }
 
 float xg_raw_coefficient(SS_XGDSPProgram *p, int index) {
