@@ -13,6 +13,7 @@
 #include <spessasynth_core/midi_enums.h>
 #include <spessasynth_core/reverb.h>
 #include <spessasynth_core/soundbank.h>
+#include <spessasynth_core/xg_effect.h>
 #else
 #include "../midi/midi_enums.h"
 #include "../soundbank/soundbank.h"
@@ -21,7 +22,10 @@
 #include "dsp/delay.h"
 #include "dsp/insertion.h"
 #include "dsp/reverb.h"
+#include "dsp/xg_effect.h"
 #endif
+
+#define SS_XG_INSERTION_COUNT 4
 
 #ifdef _MSC_VER
 #include "spessasynth_exports.h"
@@ -398,6 +402,10 @@ typedef struct {
 	 * shifted by (offset - 64) * 2.  Both default to 64, which is unity. */
 	uint8_t velocity_sense_depth;
 	uint8_t velocity_sense_offset;
+	/* XG part parameters. */
+	uint8_t dry_level; /* XG dry level (default 127), used when variation is system */
+	bool xg_insertion_assigned; /* this part routes through an XG insertion unit */
+	int xg_insertion_number; /* XG insertion unit index (-1 none) */
 } SS_ChannelMIDIParameter;
 
 /* Selector enums for the parameter setter functions. */
@@ -710,6 +718,22 @@ typedef struct SS_Processor {
 	float delay_buffer[SS_MAX_SOUND_CHUNK];
 	float insertion_left[SS_MAX_SOUND_CHUNK]; /* per-block insertion input accumulation buffer */
 	float insertion_right[SS_MAX_SOUND_CHUNK];
+
+	/* XG effects: a separate stereo chain (reverb/chorus/variation + 4
+	 * insertion units), unlike the GS mono chain above. Owned, allocated at
+	 * creation. The variation block doubles as an insertion when its
+	 * connection is insertion. */
+	SS_XGEffectBlock *xg_reverb;
+	SS_XGEffectBlock *xg_chorus;
+	SS_XGEffectBlock *xg_variation;
+	SS_XGEffectBlock *xg_insertion[SS_XG_INSERTION_COUNT];
+	float xg_reverb_input_l[SS_MAX_SOUND_CHUNK];
+	float xg_reverb_input_r[SS_MAX_SOUND_CHUNK];
+	float xg_chorus_input_l[SS_MAX_SOUND_CHUNK];
+	float xg_chorus_input_r[SS_MAX_SOUND_CHUNK];
+	float xg_variation_input_l[SS_MAX_SOUND_CHUNK];
+	float xg_variation_input_r[SS_MAX_SOUND_CHUNK];
+	bool xg_variation_insertion; /* variation connection: true insertion, false system */
 
 	float mix_buffer[SS_MAX_SOUND_CHUNK];
 

@@ -99,6 +99,9 @@ void ss_channel_reset_midi_parameters(SS_MIDIChannel *ch) {
 	ch->midi_params.drum_map = 0;
 	ch->midi_params.velocity_sense_depth = 64;
 	ch->midi_params.velocity_sense_offset = 64;
+	ch->midi_params.dry_level = 127;
+	ch->midi_params.xg_insertion_assigned = false;
+	ch->midi_params.xg_insertion_number = -1;
 }
 
 /* ── Channel parameter setters ───────────────────────────────────────────── */

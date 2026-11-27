@@ -379,6 +379,37 @@ bool ss_voice_render(SS_Voice *v,
 		}
 	}
 
+	/* XG stereo sends: the XG effects are stereo, so the send carries the
+	 * panned voice output (unlike the GS mono buses above). Parts assigned to
+	 * an XG insertion route their sends globally in the processor instead. */
+	if(ch && ch->synth && ch->synth->midi_params.system == SS_SYSTEM_XG &&
+	   !ch->midi_params.xg_insertion_assigned) {
+		SS_Processor *p = ch->synth;
+		const double rev_send = p->system_params.reverb_gain *
+			((ch->midi_controllers[SS_MIDCON_REVERB_DEPTH] >> 7) / 127.0);
+		const double cho_send = p->system_params.chorus_gain *
+			((ch->midi_controllers[SS_MIDCON_CHORUS_DEPTH] >> 7) / 127.0);
+		const double var_send =
+			(ch->midi_controllers[SS_MIDCON_VARIATION_DEPTH] >> 7) / 127.0;
+		for(int i = 0; i < sample_count; i++) {
+			const double s = (double)buf[i];
+			const double sl = gain_left * s;
+			const double sr = gain_right * s;
+			if(rev_send > 0) {
+				p->xg_reverb_input_l[i] += (float)(sl * rev_send);
+				p->xg_reverb_input_r[i] += (float)(sr * rev_send);
+			}
+			if(cho_send > 0) {
+				p->xg_chorus_input_l[i] += (float)(sl * cho_send);
+				p->xg_chorus_input_r[i] += (float)(sr * cho_send);
+			}
+			if(var_send > 0) {
+				p->xg_variation_input_l[i] += (float)(sl * var_send);
+				p->xg_variation_input_r[i] += (float)(sr * var_send);
+			}
+		}
+	}
+
 	if(owned_buf) free(buf);
 	return v->is_active;
 }

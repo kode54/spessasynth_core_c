@@ -7,7 +7,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "xg_effect.h"
+#if __has_include(<spessasynth_core/xg_effect.h>)
+#include <spessasynth_core/xg_effect.h>
+#else
+#include "spessasynth/synthesizer/dsp/xg_effect.h"
+#endif
 
 #define XG_DSP_SAMPLE_RATE 44100.0
 
@@ -29,6 +33,19 @@ static SS_XGEffectProcessor *xg_create_type(SS_XGEffectBlock *b, uint32_t type) 
 	if(b->fallback)
 		return b->fallback(b->sample_rate, b->max_buffer_size, b->memory, b->variation);
 	return NULL;
+}
+
+SS_XGEffectBlock *ss_xg_block_new(double sample_rate, int max_buffer_size, bool variation) {
+	SS_XGEffectBlock *b = (SS_XGEffectBlock *)calloc(1, sizeof(*b));
+	if(!b) return NULL;
+	ss_xg_block_init(b, NULL, 0, ss_xg_thru_create, 0x0000, sample_rate, max_buffer_size, variation);
+	return b;
+}
+
+void ss_xg_block_destroy(SS_XGEffectBlock *b) {
+	if(!b) return;
+	ss_xg_block_free(b);
+	free(b);
 }
 
 void ss_xg_block_init(SS_XGEffectBlock *b, const SS_XGEffectEntry *entries,

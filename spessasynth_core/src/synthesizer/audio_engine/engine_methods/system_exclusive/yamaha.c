@@ -78,6 +78,43 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 		return;
 	}
 
+	/* XG Effect block parameters (addr1=0x02, addr2=0x01): reverb, chorus and
+	 * variation type/return, variation connection/part. */
+	if(a1 == 0x02 && a2 == 0x01) {
+		switch(a3) {
+			case 0x00: /* Reverb type (MSB<<8 | LSB) */
+				if(len >= 8)
+					ss_xg_block_set_type(proc->xg_reverb, ((uint32_t)syx[6] << 8) | syx[7]);
+				break;
+			case 0x0c: /* Reverb return */
+				proc->xg_reverb->return_level = data;
+				break;
+			case 0x20: /* Chorus type */
+				if(len >= 8)
+					ss_xg_block_set_type(proc->xg_chorus, ((uint32_t)syx[6] << 8) | syx[7]);
+				break;
+			case 0x2c: /* Chorus return */
+				proc->xg_chorus->return_level = data;
+				break;
+			case 0x40: /* Variation type */
+				if(len >= 8)
+					ss_xg_block_set_type(proc->xg_variation, ((uint32_t)syx[6] << 8) | syx[7]);
+				break;
+			case 0x5a: /* Variation connection: 0 = insertion, 1 = system */
+				proc->xg_variation_insertion = (data == 0);
+				break;
+			case 0x5b: /* Variation part number */
+				proc->xg_variation->part_number = (int)data + channel_offset;
+				break;
+			case 0x5c: /* Variation return */
+				proc->xg_variation->return_level = data;
+				break;
+			default:
+				break;
+		}
+		return;
+	}
+
 	/* XG Part parameters (addr1=0x08, addr2=channel) */
 	if(a1 == 0x08) {
 		int channel_idx = (int)(a2) + channel_offset;
@@ -161,6 +198,12 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 				break;
 			case 0x13: /* Reverb send (CC91) */
 				ss_channel_controller(mch, SS_MIDCON_REVERB_DEPTH, (int)data, t);
+				break;
+			case 0x11: /* Dry level */
+				mch->midi_params.dry_level = data;
+				break;
+			case 0x14: /* Variation send (CC94) */
+				ss_channel_controller(mch, SS_MIDCON_VARIATION_DEPTH, (int)data, t);
 				break;
 			case 0x15: /* Vibrato rate (CC76) */
 				ss_channel_controller(mch, SS_MIDCON_VIBRATO_RATE, (int)data, t);

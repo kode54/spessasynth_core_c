@@ -69,6 +69,11 @@ typedef struct {
 	int dry_level;
 } SS_XGEffectBlock;
 
+/* Allocate a block with an empty type map (Thru fallback); the DSP type maps
+ * are installed by the XG effect port. */
+SS_XGEffectBlock *ss_xg_block_new(double sample_rate, int max_buffer_size, bool variation);
+void ss_xg_block_destroy(SS_XGEffectBlock *b);
+
 void ss_xg_block_init(SS_XGEffectBlock *b, const SS_XGEffectEntry *entries,
                       size_t entry_count, SS_XGEffectCreate fallback,
                       uint32_t default_type, double sample_rate,
