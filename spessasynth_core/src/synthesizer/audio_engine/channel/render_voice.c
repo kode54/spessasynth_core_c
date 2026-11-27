@@ -193,7 +193,7 @@ bool ss_voice_render(SS_Voice *v,
 		const int mod_pitch = v->modulated_generators[SS_GEN_MOD_LFO_TO_PITCH];
 		const int mod_vol = v->modulated_generators[SS_GEN_MOD_LFO_TO_VOLUME];
 		const int mod_filter = v->modulated_generators[SS_GEN_MOD_LFO_TO_FILTER_FC];
-		const int mod_amplitude_depth = v->modulated_generators[SS_GEN_MOD_LFO_AMPLITUDE_DEPTH];
+		const int mod_amplitude_depth = v->modulated_generators[SS_GEN_MOD_LFO_TO_AMPLITUDE];
 		if(matrix_mod || mod_pitch || mod_vol || mod_filter || mod_amplitude_depth) {
 			double mod_freq = ss_abs_cents_to_hz(v->modulated_generators[SS_GEN_FREQ_MOD_LFO]);
 			if(matrix_active) mod_freq += mOut[mRow + SS_MTX_DST_LFO2_RATE];

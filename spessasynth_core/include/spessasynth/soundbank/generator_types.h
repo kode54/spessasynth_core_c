@@ -70,18 +70,13 @@ typedef enum {
 	SS_GEN_OVERRIDING_ROOT_KEY = 58,
 	SS_GEN_UNUSED5 = 59,
 	SS_GEN_END_OPER = 60,
-	/* Non-standard: used in sysex/dynamic modulators only, not saved to file */
-	SS_GEN_AMPLITUDE = 61, /* [-1000;1000] -> 1/10% gain offset */
-	SS_GEN_VIB_LFO_RATE = 62, /* [-1000;1000] -> Hz/100 rate offset */
-	SS_GEN_VIB_LFO_AMPLITUDE_DEPTH = 63, /* [0;1000] -> 1/10% amplitude depth */
+	/* SFe generators (SFe 4.0), matching upstream numbering. */
+	SS_GEN_FILTER_TYPE = 61, /* 0 lowpass, 1 highpass, 2 bandpass, 3 peak, 4 notch */
+	SS_GEN_MAX_FILTER_FC = 62, /* absolute cents cutoff ceiling; 13500 = none */
+	SS_GEN_FILTER_Q_OFFSET = 63, /* cB added to Q after initialFilterQ clamp; no gain reduction */
 	SS_GEN_VIB_LFO_TO_FILTER_FC = 64, /* like modLfoToFilterFc */
-	SS_GEN_MOD_LFO_RATE = 65, /* [-1000;1000] -> Hz/100 rate offset */
-	SS_GEN_MOD_LFO_AMPLITUDE_DEPTH = 66, /* [0;1000] -> 1/10% amplitude depth */
-
-	/* SFe generators (SFe 4.0). 61-66 above are still the legacy controller
-	 * matrix generators until the matrix rework renumbers them to filterType,
-	 * maxFilterFc, filterQOffset, vibLfoToFilterFc, vibLfoToVolume,
-	 * modLfoToAmplitude. 67 onward already match upstream. */
+	SS_GEN_VIB_LFO_TO_VOLUME = 65, /* like modLfoToVolume */
+	SS_GEN_MOD_LFO_TO_AMPLITUDE = 66, /* [-1000;1000] -> 1/10% linear amplitude */
 	SS_GEN_VIB_LFO_TO_AMPLITUDE = 67, /* [-1000;1000] -> 1/10% linear amplitude */
 	SS_GEN_FADE_MOD_LFO = 68, /* timecents, mod LFO depth ramps in; -32768 = no fade */
 	SS_GEN_FADE_VIB_LFO = 69, /* timecents, vibrato LFO depth ramps in */
