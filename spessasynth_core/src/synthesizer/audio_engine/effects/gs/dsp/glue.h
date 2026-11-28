@@ -12,6 +12,22 @@
 #define SS_EFX_STAGE_INPUT (127.0 / 256.0)
 #define SS_EFX_STAGE_OUTPUT (SS_EFX_STAGE_GAIN / SS_EFX_STAGE_INPUT)
 #define SS_EFX_MONO_INPUT (SS_EFX_STAGE_INPUT * 127.0 / 128.0)
+/* The limits a saturating program clips its input and output stages to. */
+#define SS_EFX_SATURATED_INPUT (64.0 / 127.0)
+#define SS_EFX_SATURATED_OUTPUT (127.0 / 256.0)
+
+/* The saturating programs (Compressor, Limiter, Lo-Fi) clip every operation
+ * like a fixed-point DSP.  Hot path: inline. */
+static inline double ss_efx_saturate(double x) {
+	if(x > 1.0) return 1.0;
+	if(x < -1.0) return -1.0;
+	return x;
+}
+static inline double ss_efx_saturate_at(double x, double limit) {
+	if(x > limit) return limit;
+	if(x < -limit) return -limit;
+	return x;
+}
 
 double ss_efx_pan_left(int pan);   /* PAN_TABLE[pan] / 128 */
 double ss_efx_pan_right(int pan);  /* PAN_TABLE[127 - pan] / 128 */
