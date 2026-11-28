@@ -709,9 +709,10 @@ void ss_processor_render(SS_Processor *proc,
 
 		memset(reverb, 0, sizeof(float) * block_count);
 		memset(chorus, 0, sizeof(float) * block_count);
-		if(proc->delay_active) {
-			memset(delay, 0, sizeof(float) * block_count);
-		}
+		/* Cleared even when the delay looks idle: a voice's own variation send
+		 * arms delay_active during the render below, and upstream (which moves
+		 * the sends after rendering) never mixes a stale block into it. */
+		memset(delay, 0, sizeof(float) * block_count);
 		if(proc->system_params.effects_enabled && proc->insertion_active) {
 			memset(proc->insertion_left, 0, sizeof(float) * block_count);
 			memset(proc->insertion_right, 0, sizeof(float) * block_count);

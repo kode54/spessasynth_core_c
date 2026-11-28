@@ -245,6 +245,9 @@ void ss_channel_note_on_ex(SS_MIDIChannel *ch, int note, int vel, double time, b
 		drum_reverb_send = dp->reverb_gain;
 		drum_chorus_send = dp->chorus_gain;
 		drum_delay_send = dp->delay_gain;
+		/* Upstream arms the GS delay from the key's own variation send, so a
+		 * user drum setup that sends to delay works without CC#94 moving. */
+		if(ch->synth && drum_delay_send > 0) ch->synth->delay_active = true;
 		drum_gain = dp->gain;
 		const int drum_pan = dp->pan - 64;
 

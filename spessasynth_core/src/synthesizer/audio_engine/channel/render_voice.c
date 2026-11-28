@@ -23,6 +23,9 @@ enum { MIN_PAN = -500 };
 enum { MAX_PAN = 500 };
 enum { PAN_RESOLUTION = MAX_PAN - MIN_PAN };
 
+/* Upstream's GS_SENDS_GAIN. It scales the GS mono sends only, never XG's. */
+#define SS_GS_SENDS_GAIN 1.2
+
 extern void ss_init_pan_table(void);
 extern float ss_panTableLeft[PAN_RESOLUTION + 1];
 extern float ss_panTableRight[PAN_RESOLUTION + 1];
@@ -135,17 +138,17 @@ static void ss_mix_voice_group(const SS_MIDIChannel *ch, SS_VoiceSendGroup *grou
 	} else {
 		/* GS effects are mono: the group sum reaches the bus unpanned. */
 		if(reverb && group->reverb > 0) {
-			const double gain = group->reverb;
+			const double gain = group->reverb * SS_GS_SENDS_GAIN;
 			for(int i = 0; i < sample_count; i++)
 				reverb[i] = (float)(reverb[i] + gain * input[i]);
 		}
 		if(chorus && group->chorus > 0) {
-			const double gain = group->chorus;
+			const double gain = group->chorus * SS_GS_SENDS_GAIN;
 			for(int i = 0; i < sample_count; i++)
 				chorus[i] = (float)(chorus[i] + gain * input[i]);
 		}
 		if(delay && group->variation > 0) {
-			const double gain = group->variation;
+			const double gain = group->variation * SS_GS_SENDS_GAIN;
 			for(int i = 0; i < sample_count; i++)
 				delay[i] = (float)(delay[i] + gain * input[i]);
 		}
@@ -437,8 +440,6 @@ bool ss_voice_render(SS_Voice *v,
 	/* current_gain folds in the global system/MIDI gain and the channel
 	 * system gain (see ss_channel_update_internal_params). */
 	const double output_gain = ch->current_gain * voice_gain;
-	const double reverb_amt = (double)v->modulated_generators[SS_GEN_REVERB_EFFECTS_SEND] * v->reverb_send;
-	const double chorus_amt = (double)v->modulated_generators[SS_GEN_CHORUS_EFFECTS_SEND] * v->chorus_send;
 
 	/* Equal-power panning */
 	ss_init_pan_table(); /* just in case */
@@ -448,40 +449,42 @@ bool ss_voice_render(SS_Voice *v,
 	const int pan_index = (int)(pan_combined - (double)MIN_PAN);
 
 	/* Send levels, keyed with the pan, so the whole group is sent at once.
-	 * They are relative to the group sum, which already carries output_gain.
-	 * Upstream takes no sends at all when effects are disabled, so the buses
-	 * stay silent for the block; the dry group is unaffected. */
+	 * They are relative to the group sum, which already carries output_gain. */
 	double send_reverb = 0;
 	double send_chorus = 0;
 	double send_variation = 0;
-	/* XG effects are stereo, so their send carries the panned group sum and
-	 * goes into the processor's own XG inputs; a part assigned to an XG
-	 * insertion sends globally in the processor instead. */
-	const bool xg_stereo_sends = ch->synth &&
-		ch->synth->midi_params.system == SS_SYSTEM_XG &&
-		!ch->midi_params.xg_insertion_assigned;
-	if(!ch->synth || ch->synth->system_params.effects_enabled) {
-		if(xg_stereo_sends) {
-			/* Upstream sends the modulated generator (not the raw CC) times the
-			 * per-voice send gain. Chorus/variation sends are corrected when
-			 * those effects are ported. */
-			send_reverb = ch->synth->system_params.reverb_gain *
-				(v->modulated_generators[SS_GEN_REVERB_EFFECTS_SEND] / 1000.0) * v->reverb_send;
-			send_chorus = ch->synth->system_params.chorus_gain *
-				((ch->midi_controllers[SS_MIDCON_CHORUS_DEPTH] >> 7) / 127.0);
-			send_variation = (ch->midi_controllers[SS_MIDCON_VARIATION_DEPTH] >> 7) / 127.0;
-		} else {
-			if(reverb && reverb_amt > 0)
-				send_reverb = (reverb_amt / 1000.0) *
-				              (ch->synth ? ch->synth->system_params.reverb_gain : 1.0);
-			if(chorus && chorus_amt > 0)
-				send_chorus = (chorus_amt / 1000.0) *
-				              (ch->synth ? ch->synth->system_params.chorus_gain : 1.0);
-			if(ch->synth && ch->synth->delay_active && delay) {
-				const int delay_send = (int)(ch->midi_controllers[SS_MIDCON_VARIATION_DEPTH] * v->delay_send);
-				if(delay_send > 0)
-					send_variation = ((double)(delay_send >> 7) / 127.0) *
-					                 ch->synth->system_params.delay_gain;
+	/* A part routed through an insertion effect (GS EFX or an XG insertion
+	 * unit) feeds that unit in the processor instead, so it takes no system
+	 * sends here; disabling effects drops every send for the block. */
+	const bool sends_enabled =
+		(!ch->synth || (ch->synth->system_params.effects_enabled &&
+		                !(ch->midi_params.efx_assign && ch->synth->insertion_active) &&
+		                !ch->midi_params.xg_insertion_assigned));
+	if(sends_enabled) {
+		/* All three sends come out of the modulator matrix (the CC91/93/94
+		 * default modulators, plus any preset or zone modulator), scaled by the
+		 * per-voice send gain, so a zone can send without a CC ever arriving. */
+		const double rev = (double)v->modulated_generators[SS_GEN_REVERB_EFFECTS_SEND] *
+		                   v->reverb_send;
+		const double cho = (double)v->modulated_generators[SS_GEN_CHORUS_EFFECTS_SEND] *
+		                   v->chorus_send;
+		const bool is_xg = ch->synth && ch->synth->midi_params.system == SS_SYSTEM_XG;
+		if(rev > 0)
+			send_reverb = (ch->synth ? ch->synth->system_params.reverb_gain : 1.0) *
+			              (rev / 1000.0);
+		if(cho > 0)
+			send_chorus = (ch->synth ? ch->synth->system_params.chorus_gain : 1.0) *
+			              (cho / 1000.0);
+		/* When XG's variation block is inside an insertion unit its send belongs
+		 * to that unit, taken in the processor. */
+		if(!is_xg || !ch->synth->xg_variation_insertion) {
+			const double var = (double)v->modulated_generators[SS_GEN_VARIATION_EFFECTS_SEND] *
+			                   v->delay_send;
+			if(var > 0) {
+				send_variation = (var / 1000.0) *
+				                 (is_xg ? 1.0 : (ch->synth ? ch->synth->system_params.delay_gain : 1.0));
+				/* A zone's own variation send arms the GS delay without CC94. */
+				if(!is_xg && ch->synth) ch->synth->delay_active = true;
 			}
 		}
 	}
