@@ -83,6 +83,10 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/gs/dsp/blocks/shelf_eq.c
     src/synthesizer/audio_engine/effects/gs/dsp/blocks/enhancer.c
     src/synthesizer/audio_engine/effects/gs/dsp/blocks/dynamics.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/kaiser.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/crossfade.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/modulated_delay.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/stereo_output.c
     src/synthesizer/audio_engine/effects/xg/xg_effect.c
     src/synthesizer/audio_engine/effects/xg/xg_dsp_program.c
     src/synthesizer/audio_engine/effects/xg/xg_reverb.c
@@ -113,6 +117,9 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/gs/dsp/effects/drive_effect.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/ph_auto_wah.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/tremolo_effect.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/stereo_modulated_delay.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/stereo_chorus_flanger.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/step_flanger.c
     src/synthesizer/processor.c
     src/sequencer/sequencer.c
     src/sflist/sflist.c

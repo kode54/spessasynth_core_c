@@ -95,6 +95,10 @@ SS_InsertionProcessor *ss_insertion_auto_pan_create(uint32_t type, uint32_t samp
 /* Shared SC-VA tremolo/auto-pan body (pan selects auto pan). */
 SS_InsertionProcessor *ss_insertion_tremolo_pan_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size, bool pan);
 SS_InsertionProcessor *ss_insertion_ph_auto_wah_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+/* St. Flanger, Step Flanger, St. Chorus (the stereo modulated-delay family). */
+SS_InsertionProcessor *ss_insertion_stereo_flanger_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+SS_InsertionProcessor *ss_insertion_step_flanger_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+SS_InsertionProcessor *ss_insertion_stereo_chorus_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 
 /* ── Phaser and AutoWah internals ────────────────────────────────────────── */
 /* PhAutoWah runs a phaser and an auto-wah in parallel, embedding both by

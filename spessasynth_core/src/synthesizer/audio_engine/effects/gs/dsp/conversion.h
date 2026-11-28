@@ -19,6 +19,19 @@ double ss_efx_lfo_rate(double hz);       /* quantize to the hardware phase step 
 double ss_efx_rate1(int value);          /* Rate1 column, 0.05-10 Hz */
 double ss_efx_rate2(int value);          /* Rate2 column, 0.05-6.4 Hz */
 double ss_efx_modulation_depth(int value); /* chorus swing in ms */
+double ss_efx_pre_delay(int value);        /* PreDly column, whole 32 kHz samples */
+double ss_efx_cutoff(int value);           /* Cut column, a tone filter corner in Hz */
+double ss_efx_chorus_phase(int value);     /* 2 degrees per step, up to 180 */
+/* The flangers' and delays' feedback: -98 to +98 % in 2 % steps from 15 to
+ * 113, as a loop gain (98 % is 124/128). */
+double ss_efx_feedback_gain(int value);
 double ss_efx_resonance_gain(int value); /* RESONANCES[value] / 128 */
+
+/* One 32 kHz sample in ms, the shared stage's step between the left and the
+ * right side. */
+#define SS_EFX_STEP_MS (1.0 / 32.0)
+/* A bound on the swing of the modulation depth (12.4 ms at depth 127), in ms,
+ * for sizing the lines. */
+#define SS_EFX_SWING_MS 12.5
 
 #endif /* SS_GS_DSP_CONVERSION_H */

@@ -7,26 +7,15 @@
 #include <math.h>
 #include <string.h>
 
+#include "kaiser.h"
 #include "oversampler.h"
-
-static double bessel_i0(double x) {
-	double sum = 1, term = 1;
-	for(int k = 1; k < 32; k++) {
-		term *= (x / (2.0 * k)) * (x / (2.0 * k));
-		sum += term;
-	}
-	return sum;
-}
-static double kaiser_win(double t, double beta) {
-	return bessel_i0(beta * sqrt(1 - t * t)) / bessel_i0(beta);
-}
 
 void ss_efx_oversampler_init(SS_EFXOversampler *o) {
 	const double beta = 8.0;
 	for(int i = 0; i < SS_EFX_OS_TAPS; i++) {
 		const double t = (i - (SS_EFX_OS_TAPS - 1) / 2.0) / 2.0;
 		const double sinc = t == 0 ? 1 : sin(M_PI * t) / (M_PI * t);
-		o->taps[i] = 0.5 * sinc * kaiser_win((i - (SS_EFX_OS_TAPS - 1) / 2.0) /
+		o->taps[i] = 0.5 * sinc * ss_gs_kaiser((i - (SS_EFX_OS_TAPS - 1) / 2.0) /
 			((SS_EFX_OS_TAPS - 1) / 2.0), beta);
 	}
 	ss_efx_oversampler_clear(o);

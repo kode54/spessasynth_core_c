@@ -32,6 +32,19 @@ void ss_gs_fo_lowpass(SS_GSFirstOrder *f, double freq, double gain) {
 	const double b = (gain * t) / (1 + t);
 	ss_gs_fo_set(f, b, b, (1 - t) / (1 + t));
 }
+void ss_gs_fo_tone(SS_GSFirstOrder *f, bool high_pass, double frequency, double gain) {
+	/* The hardware's byte coefficients: the corner it really lands on, and the
+	 * zero that the rounded coefficient implies. */
+	const double k = tan(M_PI * frequency / SS_GS_HARDWARE_RATE);
+	const double c = (1 - k) / (1 + k);
+	const double pole = round(128 * c);
+	const double corner = (atan((128 - pole) / (128 + pole)) * SS_GS_HARDWARE_RATE) / M_PI;
+	if(high_pass)
+		ss_gs_fo_highpass_gain(f, corner, (gain * 2 * round(64 * (1 + c))) / (128 + pole));
+	else
+		ss_gs_fo_lowpass(f, corner, (gain * 2 * round(64 * (1 - c))) / (128 - pole));
+}
+void ss_gs_fo_gain(SS_GSFirstOrder *f, double gain) { ss_gs_fo_set(f, gain, 0, 0); }
 void ss_gs_fo_damp_pole(SS_GSFirstOrder *f, double pole) {
 	const double scale = SS_GS_HARDWARE_RATE / f->sr;
 	const double gain = (1 - pole) / (1 + pole);

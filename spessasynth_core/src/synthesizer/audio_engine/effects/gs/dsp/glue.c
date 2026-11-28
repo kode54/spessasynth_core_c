@@ -2,6 +2,7 @@
  * glue.c
  * Port of upstream effects/gs/implementation/dsp/glue.ts.
  */
+#include <math.h>
 #include <stdint.h>
 
 #include "glue.h"
@@ -37,6 +38,18 @@ int ss_efx_peaking_gain(int value) {
 	if(g < 0) g = 0;
 	if(g > 24) g = 24;
 	return g;
+}
+double ss_efx_balance_wet(int balance) {
+	double span = (double)(balance - 14) / 50.0;
+	if(span < 0) span = 0;
+	if(span > 1) span = 1;
+	return floor(span * 127) / 128.0;
+}
+double ss_efx_balance_dry(int balance) {
+	double span = (double)(114 - balance) / 50.0;
+	if(span < 0) span = 0;
+	if(span > 1) span = 1;
+	return floor(span * 127) / 128.0;
 }
 
 /* The SC-88Pro pan curve (the right channel reads it backwards). */

@@ -26,6 +26,23 @@ double ss_efx_rate2(int value) {
 double ss_efx_modulation_depth(int value) {
 	return (25395.0 * (exp(0.00546 * value) - 1.0)) / 2048.0;
 }
+double ss_efx_pre_delay(int value) {
+	return floor(ss_efx_conversion(value, SS_EFX_COL_PRE_DLY) * 32.0) / 32.0;
+}
+double ss_efx_cutoff(int value) {
+	return ss_efx_conversion(value, SS_EFX_COL_CUT);
+}
+double ss_efx_chorus_phase(int value) {
+	const double degrees = 2.0 * value;
+	return degrees < 180.0 ? degrees : 180.0;
+}
+double ss_efx_feedback_gain(int value) {
+	int percent = (value - 64) * 2;
+	if(percent < -98) percent = -98;
+	if(percent > 98) percent = 98;
+	/* Truncating toward zero, like the hardware's byte. */
+	return (double)((percent * 127) / 100) / 128.0;
+}
 
 static const uint8_t RESONANCES[128] = {
 	0, 1, 1, 2, 3, 3, 4, 4, 5, 6, 6, 7, 8, 8, 9, 10, 10, 11, 12, 12, 13, 14, 15, 15, 16, 17, 17, 18, 19, 20, 20, 21,

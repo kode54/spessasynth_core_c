@@ -26,6 +26,10 @@ double ss_gs_fo_prewarp(double freq, double sr);
 void ss_gs_fo_highpass(SS_GSFirstOrder *f, double freq);
 void ss_gs_fo_highpass_gain(SS_GSFirstOrder *f, double freq, double gain);
 void ss_gs_fo_lowpass(SS_GSFirstOrder *f, double freq, double gain);
+/* The choruses' and flangers' tone filter: the hardware's byte-coefficient
+ * one-pole, whose rounded pole moves the corner off the requested one. */
+void ss_gs_fo_tone(SS_GSFirstOrder *f, bool high_pass, double frequency, double gain);
+void ss_gs_fo_gain(SS_GSFirstOrder *f, double gain);
 void ss_gs_fo_damp_pole(SS_GSFirstOrder *f, double pole);
 /* H(s) = gain (s + scale) / (s + gain*scale), bilinear at the host rate. */
 void ss_gs_fo_analog(SS_GSFirstOrder *f, double gain, double scale, double product);
