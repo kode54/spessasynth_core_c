@@ -27,6 +27,9 @@ typedef struct {
 	uint8_t program, bank_msb, bank_lsb;
 	bool drum;
 	const SS_BasicPreset *preset;
+	int uds;
+	float k36_gain;
+	int k36_pan;
 	bool valid;
 } Snapshot;
 
@@ -100,20 +103,24 @@ int main(int argc, char *argv[]) {
 				prev_playing[c][k] = ch->playing_notes[k];
 			}
 			Snapshot cur = { ch->program, ch->bank_msb, ch->bank_lsb,
-				             ch->drum_channel, ch->preset, true };
+				             ch->drum_channel, ch->preset, ch->user_drum_set,
+				             ch->drum_params[36].gain, ch->drum_params[36].pan, true };
 			Snapshot *old = &snap[c];
 			if(old->valid && old->program == cur.program && old->bank_msb == cur.bank_msb &&
-			   old->bank_lsb == cur.bank_lsb && old->drum == cur.drum && old->preset == cur.preset)
+			   old->bank_lsb == cur.bank_lsb && old->drum == cur.drum &&
+			   old->preset == cur.preset && old->uds == cur.uds &&
+			   old->k36_gain == cur.k36_gain && old->k36_pan == cur.k36_pan)
 				continue;
 			*old = cur;
-			printf("t=%7.3f ch%-2d prog=%-3d bank=%d:%-3d drum=%d preset=%s",
+			printf("t=%7.3f ch%-2d prog=%-3d bank=%d:%-3d drum=%d req=%d uds=%d preset=%s",
 			       t, c + 1, cur.program, cur.bank_msb, cur.bank_lsb, cur.drum ? 1 : 0,
+			       ch->patch_is_gm_gs_drum ? 1 : 0, cur.uds,
 			       cur.preset ? cur.preset->name : "(none)");
 			if(cur.preset)
 				printf("  [%d:%d prog %d gs_drum=%d]", cur.preset->bank_msb,
 				       cur.preset->bank_lsb, cur.preset->program,
 				       cur.preset->is_gm_gs_drum ? 1 : 0);
-			printf("\n");
+			printf("  k36 g=%.2f pan=%d\n", cur.k36_gain, cur.k36_pan);
 		}
 	}
 

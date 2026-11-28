@@ -241,22 +241,18 @@ void ss_channel_reset_internal(SS_MIDIChannel *ch) {
 	/* Refresh the current_* aggregates from the parameter structs. */
 	ss_channel_update_internal_params(ch);
 
-	/* Reset program */
-	ch->drum_channel = ch->midi_params.drum_map != SS_MELODIC_MAP;
-	/* Upstream's setBankMSB(getDefaultBank(system, isDrum)): an XG/GM2 drum
-	 * part starts at user kit 120, a GM2 melodic part at bank 121, everything
-	 * else at 0.  Leaving a GS/GM reset at 0 keeps drum parts pointed at a
-	 * melodic bank, which is why the map decides rather than the mode alone. */
-	if(ch->synth) {
-		const SS_MIDISystem system = ch->synth->midi_params.system;
-		if(ch->drum_channel) ch->bank_msb = 120;
-		else ch->bank_msb = (system == SS_SYSTEM_GM2) ? 121 : 0;
-	} else {
-		ch->bank_msb = 0;
+	/* Reset program: the default bank for the active system, program 0, and
+	 * drums only on every 16th channel 10 -- upstream's reset tail.  The drum
+	 * request is not derived from the map: GS takes it from setDrums, XG from
+	 * the bank setDrums moves to the drum bank.  getDefaultBank is 121 for
+	 * GM2 (its part 10 goes melodic there) and 0 for everything else. */
+	if(ch->synth && !ch->system_params.preset_lock) {
+		ch->bank_msb = (uint8_t)ss_default_bank_for_system(ch->synth->midi_params.system);
+		ch->bank_lsb = 0;
 	}
-	ch->bank_lsb = 0;
 	ch->midi_controllers[SS_MIDCON_BANK_SELECT] = (int16_t)(ch->bank_msb << 7);
 	ss_channel_program_change(ch, 0);
+	ss_channel_set_drums(ch, (ch->channel_number % 16) == 9);
 }
 
 void ss_channel_reset(SS_MIDIChannel *ch) {

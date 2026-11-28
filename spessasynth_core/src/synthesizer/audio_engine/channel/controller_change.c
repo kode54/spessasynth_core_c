@@ -101,6 +101,9 @@ void ss_channel_controller(SS_MIDIChannel *ch, int cc, int val, double time) {
 
 	ch->midi_controllers[cc] = (val << 7) | (ch->midi_controllers[cc] & 0x7f);
 
+	const SS_MIDISystem system = ch->synth ? ch->synth->midi_params.system
+	                                       : SS_SYSTEM_GS;
+
 	switch(cc) {
 		case SS_MIDCON_ALL_NOTES_OFF: /* all notes off */
 			ss_channel_all_notes_off(ch, time);
@@ -120,22 +123,22 @@ void ss_channel_controller(SS_MIDIChannel *ch, int cc, int val, double time) {
 			break;
 
 		case SS_MIDCON_BANK_SELECT:
-			ch->bank_msb = val;
-			/* Ensure that for XG, drum channels always are 127
+			/* GM ignores bank selects. */
+			if(system == SS_SYSTEM_GM) break;
+			/* XG "DRUM PART PROTECT MODE", which upstream keeps always on:
+			 * part 10 only receives the drum banks 120, 126 and 127 and can
+			 * never be melodic.  GM2 has no such rule -- its part 10 turns
+			 * melodic with bank 121.
 			 * Testcase
-			 * Dave-Rodgers-D-j-Vu-Anonymous-20200419154845-nonstop2k.com.mid
-			 */
-			if(ch->channel_number % 16 == 9 &&
-			   ch->synth && ch->synth->midi_params.system == SS_SYSTEM_XG) {
-				ch->bank_msb = 127;
-			}
-			if(ch->synth && ch->synth->midi_params.system == SS_SYSTEM_XG) {
-				ch->drum_channel = ch->bank_msb == 120 || ch->bank_msb == 127;
-			}
+			 * Dave-Rodgers-D-j-Vu-Anonymous-20200419154845-nonstop2k.com.mid */
+			if(!ss_bank_selects_xg_drum_kit((unsigned int)val) &&
+			   (ch->channel_number % 16) == 9 && system == SS_SYSTEM_XG) break;
+			if(!ch->system_params.preset_lock) ch->bank_msb = (uint8_t)val;
 			break;
 
 		case SS_MIDCON_BANK_SELECT_LSB:
-			ch->bank_lsb = val;
+			if(system == SS_SYSTEM_GM) break;
+			if(!ch->system_params.preset_lock) ch->bank_lsb = (uint8_t)val;
 			break;
 
 		/* Check for RPN and NRPN and data entry */

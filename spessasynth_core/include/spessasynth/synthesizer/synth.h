@@ -428,6 +428,26 @@ typedef struct {
 #define SS_DEFAULT_GS_DRUM_MAP 1
 #define SS_DEFAULT_XG_DRUM_MAP 2
 
+/* BankSelectHacks.ts: XG and GM2 select drums with the bank number alone, so
+ * the mode decides which bank number means "drums" and which one is the
+ * neutral default.  126 (XG SFX) is not a drum bank, but it does select a
+ * drum kit; GM2 accepts the GS drum bank 120 too (SFe 4.0, section 11.2.2). */
+static inline bool ss_midi_system_is_xg_family(SS_MIDISystem system) {
+	return system == SS_SYSTEM_XG || system == SS_SYSTEM_GM2;
+}
+
+static inline bool ss_bank_selects_xg_drum_kit(unsigned int bank_msb) {
+	return bank_msb == 120 || bank_msb == 126 || bank_msb == 127;
+}
+
+static inline unsigned int ss_drum_bank_for_system(SS_MIDISystem system) {
+	return system == SS_SYSTEM_GM2 ? 120 : 127;
+}
+
+static inline unsigned int ss_default_bank_for_system(SS_MIDISystem system) {
+	return system == SS_SYSTEM_GM2 ? 121 : 0;
+}
+
 /**
  * Per-channel MIDI parameters. These are set by MIDI messages.
  *
@@ -534,6 +554,16 @@ typedef struct SS_MIDIChannel {
 	int16_t generator_overrides[SS_GEN_COUNT];
 	bool generator_overrides_enabled;
 
+	/* Upstream keeps two independent drum states per part and they are *not*
+	 * interchangeable:
+	 * patch_is_gm_gs_drum is the MIDI request (patch.isGMGSDrum) -- which rung
+	 * of the preset-selection ladder to take, and what turns a GS part into a
+	 * drum part at all.
+	 * drum_channel is what the resolved preset actually is (_drumChannel) --
+	 * the note-on drum path, voice steal priority and key shift suppression.
+	 * Collapsing them makes a part that went melodic keep re-coercing its bank
+	 * to the drum bank on every later program change (xg_part_mode_drum_test). */
+	bool patch_is_gm_gs_drum;
 	bool drum_channel;
 
 	/**
@@ -627,6 +657,14 @@ void SPESSASYNTH_EXPORTS ss_channel_all_notes_off(SS_MIDIChannel *ch, double tim
 void SPESSASYNTH_EXPORTS ss_channel_all_sound_off(SS_MIDIChannel *ch);
 void SPESSASYNTH_EXPORTS ss_channel_controller(SS_MIDIChannel *ch, int cc, int val, double time);
 void SPESSASYNTH_EXPORTS ss_channel_program_change(SS_MIDIChannel *ch, int program);
+
+/* Upstream's setDrumFlag / setDrums / setPartMode.  The audible drum state and
+ * the MIDI drum request are separate (see SS_MIDIChannel), and only these
+ * entry points keep them consistent, so nothing else may write the flags. */
+void SPESSASYNTH_EXPORTS ss_channel_set_drum_flag(SS_MIDIChannel *ch, bool is_drum);
+bool SPESSASYNTH_EXPORTS ss_channel_refuses_melodic_part(const SS_MIDIChannel *ch);
+void SPESSASYNTH_EXPORTS ss_channel_set_drums(SS_MIDIChannel *ch, bool is_drum);
+void SPESSASYNTH_EXPORTS ss_channel_set_part_mode(SS_MIDIChannel *ch, int value);
 void SPESSASYNTH_EXPORTS ss_channel_pitch_wheel(SS_MIDIChannel *ch, int value, int midi_note, double time);
 /* Recompute the controller matrix outputs from the channel's current state. */
 void SPESSASYNTH_EXPORTS ss_channel_recompute_matrix(SS_MIDIChannel *ch);

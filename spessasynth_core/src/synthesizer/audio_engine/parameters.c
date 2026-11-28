@@ -99,12 +99,13 @@ void ss_channel_reset_midi_parameters(SS_MIDIChannel *ch) {
 	/* Upstream's resetMIDIParameter("drumMap"): part 10 carries the drum setup
 	 * owned by the active system, every other part starts melodic. Drum-setup
 	 * SysEx only addresses parts whose map matches its setup number, so a map
-	 * of 0 everywhere silently drops every GS and XG drum edit. */
+	 * of 0 everywhere silently drops every GS and XG drum edit.  Only plain
+	 * XG owns XG's setup: a GM2 part 10 starts in the GS kit map. */
 	const SS_MIDISystem system = ch->synth ? ch->synth->midi_params.system
 	                                       : SS_SYSTEM_GS;
-	const bool xg_family = (system == SS_SYSTEM_XG || system == SS_SYSTEM_GM2);
 	ch->midi_params.drum_map = ((ch->channel_number % 16) == 9)
-		? (uint8_t)(xg_family ? SS_DEFAULT_XG_DRUM_MAP : SS_DEFAULT_GS_DRUM_MAP)
+		? (uint8_t)(system == SS_SYSTEM_XG ? SS_DEFAULT_XG_DRUM_MAP
+		                                   : SS_DEFAULT_GS_DRUM_MAP)
 		: SS_MELODIC_MAP;
 	ch->midi_params.velocity_sense_depth = 64;
 	ch->midi_params.velocity_sense_offset = 64;

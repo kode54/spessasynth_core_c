@@ -98,7 +98,7 @@ static void proc_refresh_presets(SS_Processor *proc) {
 		arr, total, ch->channel_number,
 		ch->program, ch->bank_msb, ch->bank_lsb,
 		(int)proc->midi_params.system,
-		ch->drum_channel);
+		ch->patch_is_gm_gs_drum);
 		if(p) ch->preset = p;
 	}
 	free(arr);

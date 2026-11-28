@@ -217,40 +217,13 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 				                              (double)data);
 				break;
 			case 0x07: { /* Part mode (0=melodic, else=drum) */
-				bool is_drum = (data != 0);
-				if(proc->midi_params.system == SS_SYSTEM_XG) {
-					/* XG chooses drums by bank alone; channel 9 cannot go melodic. */
-					bool refuses = ((channel_idx % 16) == 9);
-					if(!is_drum && refuses) break;
-					mch->midi_params.drum_map = (uint8_t)data;
-					bool drums_before = mch->drum_channel;
-					if(is_drum) {
-						if(mch->bank_msb != 120 && mch->bank_msb != 127) {
-							mch->bank_msb = 127;
-							ss_channel_program_change(mch, mch->program);
-						}
-					} else if(!refuses) {
-						mch->bank_msb = 0;
-						ss_channel_program_change(mch, mch->program);
-					}
-					/* Switching to drums re-initializes the kit to program 0,
-					 * but not if it was already a drum part. */
-					if(is_drum && !drums_before)
-						ss_channel_program_change(mch, 0);
-				} else {
-					/* Not XG: upstream's setPartMode keeps the same body for
-					 * GS/GM, where the drum map (not a bank) selects kits and
-					 * any map change re-loads the default kit. */
-					const uint8_t previous = mch->midi_params.drum_map;
-					mch->midi_params.drum_map = data;
-					if(mch->system_params.preset_lock ||
-					   (data == previous && is_drum == mch->drum_channel)) break;
-					mch->bank_msb = 0;
-					mch->bank_lsb = 0;
-					mch->drum_channel = is_drum;
-					ss_channel_program_change(mch, 0);
-					ss_processor_event_emit(proc, SS_EVENT_DRUM_CHANGE, channel_idx, (int)mch->drum_channel, 0);
-				}
+				/* Upstream routes both the XG PART MODE and the GS USE FOR
+				 * RHYTHM PART messages through one setPartMode, which picks
+				 * the bank (XG/GM2) or the drum request flag (GS/GM) itself. */
+				ss_channel_set_part_mode(mch, (int)data);
+				if(!ss_midi_system_is_xg_family(proc->midi_params.system))
+					ss_processor_event_emit(proc, SS_EVENT_DRUM_CHANGE, channel_idx,
+					                        (int)mch->drum_channel, 0);
 				break;
 			}
 			case 0x08: /* Note shift (key shift) — ignore on drum channels */
