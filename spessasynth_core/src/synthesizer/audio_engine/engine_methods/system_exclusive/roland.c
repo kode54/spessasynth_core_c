@@ -57,8 +57,7 @@ void ss_sysex_roland(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 
 				/* SYSTEM MODE SET */
 				if(a1 == 0 && a2 == 0 && a3 == 0x7f && data == 0x00) {
-					proc->midi_params.system = SS_SYSTEM_GS;
-					ss_processor_system_reset(proc);
+					ss_processor_system_reset_to(proc, SS_SYSTEM_GS);
 					return;
 				}
 
@@ -130,12 +129,10 @@ void ss_sysex_roland(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 								/* GS mode */
 								if(data == 0x00) {
 									/* This is a GS reset */
-									proc->midi_params.system = SS_SYSTEM_GS;
-									ss_processor_system_reset(proc);
+									ss_processor_system_reset_to(proc, SS_SYSTEM_GS);
 								} else if(data == 0x7f) {
 									/* GS mode off */
-									proc->midi_params.system = SS_SYSTEM_GM;
-									ss_processor_system_reset(proc);
+									ss_processor_system_reset_to(proc, SS_SYSTEM_GM);
 								}
 								break;
 						}
@@ -610,8 +607,10 @@ void ss_sysex_roland(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 				}
 
 				/* Drum setup */
-				if(a1 == 0x41) {
-					const int map = (a2 >> 4) + 1;
+				if(a1 == 0x41 || a1 == 0x51) {
+					/* 0x51 is block B: the same setup for parts 17 and up. */
+					if(proc->system_params.drum_lock) return;
+					const int map = (a2 >> 4) + SS_DEFAULT_GS_DRUM_MAP;
 					const int drum_key = a3;
 					const int param = a2 & 0x0f;
 					switch(param) {

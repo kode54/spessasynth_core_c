@@ -420,6 +420,14 @@ typedef struct {
 	int8_t monophonic_retrigger; /* tri-state, SS_PARAM_UNSET = inherit */
 } SS_ChannelSystemParameter;
 
+/* Drum map identity, matching upstream sysex_data.ts. A part belongs to the
+ * drum setup whose number it carries: GS drum parameter SysEx targets map
+ * (kit>>4)+1, XG drum setup targets (setup>>4)+2, so the default map written
+ * at reset decides which SysEx edits a part accepts at all. */
+#define SS_MELODIC_MAP 0
+#define SS_DEFAULT_GS_DRUM_MAP 1
+#define SS_DEFAULT_XG_DRUM_MAP 2
+
 /**
  * Per-channel MIDI parameters. These are set by MIDI messages.
  *
@@ -961,6 +969,13 @@ void SPESSASYNTH_EXPORTS ss_processor_sysex(SS_Processor *proc, const uint8_t *d
  *  channel assignments.  Call after changing a delay send or an EFX
  *  assignment; the reset does it too. */
 void SPESSASYNTH_EXPORTS ss_processor_update_active_effects(SS_Processor *proc);
+
+/**
+ * Resets every channel under the given MIDI system, which is applied before
+ * the channels are reset so each one adopts that system's default drum map
+ * and bank. ss_processor_system_reset uses the GS default.
+ */
+void SPESSASYNTH_EXPORTS ss_processor_system_reset_to(SS_Processor *proc, SS_MIDISystem system);
 
 void SPESSASYNTH_EXPORTS ss_processor_system_reset(SS_Processor *proc);
 

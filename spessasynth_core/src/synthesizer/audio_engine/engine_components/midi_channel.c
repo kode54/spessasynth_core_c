@@ -53,12 +53,14 @@ SS_MIDIChannel *ss_channel_new(int channel_number, struct SS_Processor *synth) {
 	if(!ch) return NULL;
 	ch->channel_number = channel_number;
 	ch->synth = synth;
-	ch->drum_channel = (channel_number % 16 == 9);
 	/* Initialize both the API-only system parameters and the MIDI
 	 * parameters. ss_channel_reset_internal() below resets the MIDI
 	 * parameters again, but leaves the system parameters untouched. */
 	ss_channel_reset_system_parameters(ch);
 	ss_channel_reset_midi_parameters(ch);
+	/* The drum map decides the drum flag, as upstream's resetMIDIParameter
+	 * does: part 10 of a GS/XG system starts as a drum part, nothing else. */
+	ch->drum_channel = ch->midi_params.drum_map != SS_MELODIC_MAP;
 	ss_channel_reset_drum_params(ch);
 	ss_channel_reset_internal(ch);
 	return ch;

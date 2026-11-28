@@ -69,9 +69,9 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 				break;
 			case 0x7e: /* XG Reset */
 			case 0x7f: /* XG System On */
-				/* Reset first (it defaults the system to GS), then select XG. */
-				ss_processor_system_reset(proc);
-				proc->midi_params.system = SS_SYSTEM_XG;
+				/* Upstream's reset("xg"): the system is applied first so the
+				 * channel resets pick up XG's drum map and banks. */
+				ss_processor_system_reset_to(proc, SS_SYSTEM_XG);
 				break;
 			default:
 				break;
@@ -238,7 +238,17 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 					if(is_drum && !drums_before)
 						ss_channel_program_change(mch, 0);
 				} else {
+					/* Not XG: upstream's setPartMode keeps the same body for
+					 * GS/GM, where the drum map (not a bank) selects kits and
+					 * any map change re-loads the default kit. */
+					const uint8_t previous = mch->midi_params.drum_map;
+					mch->midi_params.drum_map = data;
+					if(mch->system_params.preset_lock ||
+					   (data == previous && is_drum == mch->drum_channel)) break;
+					mch->bank_msb = 0;
+					mch->bank_lsb = 0;
 					mch->drum_channel = is_drum;
+					ss_channel_program_change(mch, 0);
 					ss_processor_event_emit(proc, SS_EVENT_DRUM_CHANGE, channel_idx, (int)mch->drum_channel, 0);
 				}
 				break;
@@ -305,12 +315,15 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 
 	/* XG Drum setup (addr1 high nibble = 3, e.g. 0x30-0x3F) */
 	if((a1 >> 4) == 3) {
-		if(proc->midi_params.system != SS_SYSTEM_XG) return;
+		if(proc->system_params.drum_lock) return;
 		uint8_t drum_key = a2;
-		/* Apply to all drum channels */
+		/* Setup number 0 is Drum Setup 2, so a part only answers when it
+		 * carries this setup's map: XG parts in setup 2 are map 2, and a kit
+		 * picked on a melodic part is map 3. */
+		const int setup_number = (int)(a1 & 0xf) + SS_DEFAULT_XG_DRUM_MAP;
 		for(int ci = 0; ci < proc->channel_count; ci++) {
 			SS_MIDIChannel *mch = proc->midi_channels[ci];
-			if(!mch || !mch->drum_channel) continue;
+			if(!mch || mch->midi_params.drum_map != setup_number) continue;
 			switch(a3) {
 				case 0x00: /* Drum pitch coarse */
 					mch->drum_params[drum_key].pitch = (float)((int)data - 64) * 100.0f;
@@ -332,6 +345,9 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 					break;
 				case 0x06: /* Drum chorus send */
 					mch->drum_params[drum_key].chorus_gain = (float)data / 127.0f;
+					break;
+				case 0x07: /* Drum variation (delay) send */
+					mch->drum_params[drum_key].delay_gain = (float)data / 127.0f;
 					break;
 				case 0x09: /* Receive note off */
 					mch->drum_params[drum_key].rx_note_off = (data == 1);

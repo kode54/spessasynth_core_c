@@ -87,14 +87,6 @@ SS_BasicPreset *ss_processor_resolve_preset(SS_Processor *proc,
 	return p;
 }
 
-static SS_BasicPreset *find_preset_all_banks(SS_Processor *proc,
-                                             uint8_t program,
-                                             uint16_t bank_msb,
-                                             uint16_t bank_lsb,
-                                             bool is_drum) {
-	return ss_processor_resolve_preset(proc, -1, program, bank_msb, bank_lsb, is_drum);
-}
-
 /** Re-resolve preset for every channel after a soundbank or system change. */
 static void proc_refresh_presets(SS_Processor *proc) {
 	SS_FilteredBank **arr = NULL;
@@ -1006,7 +998,11 @@ void ss_processor_update_active_effects(SS_Processor *proc) {
 	}
 }
 
-void ss_processor_system_reset(SS_Processor *proc) {
+/* Upstream's reset(system): the target system is applied before the channels
+ * are reset, so every channel adopts the drum map, portamento default and
+ * default bank of the mode it is switching *into*.  A mode-set SysEx carries
+ * its own system; a plain reset takes the default (GS). */
+void ss_processor_system_reset_to(SS_Processor *proc, SS_MIDISystem system) {
 	if(!proc) return;
 
 	/* Global state first, channels after.  A channel reset reads the MIDI
@@ -1014,7 +1010,7 @@ void ss_processor_system_reset(SS_Processor *proc) {
 	 * bank, so resetting channels before the system would have them adopt
 	 * the outgoing mode.  Upstream orders it the same way. */
 	ss_processor_set_midi_parameter(proc, SS_GLOBAL_MIDI_SYSTEM,
-	                                (double)SS_SYSTEM_GS);
+	                                (double)system);
 	ss_processor_set_midi_volume(proc, 1.0);
 	ss_processor_set_midi_parameter(proc, SS_GLOBAL_MIDI_PAN, 0.0);
 	ss_processor_set_midi_parameter(proc, SS_GLOBAL_MIDI_KEY_SHIFT, 0.0);
@@ -1032,6 +1028,8 @@ void ss_processor_system_reset(SS_Processor *proc) {
 	}
 
 	proc->port_select_channel_offset = 0;
+	/* Channel resets restore every rx channel to its own number. */
+	proc->custom_channel_numbers = false;
 
 	/* The reverb, chorus and delay tails deliberately survive a reset.
 	 * Upstream's reset() re-applies the three macros and resets the
@@ -1093,20 +1091,18 @@ void ss_processor_system_reset(SS_Processor *proc) {
 		 * them.  A GM/GS/XG reset arriving mid-song must not silence what is
 		 * already ringing. */
 		ss_channel_reset(ch);
-		ch->drum_channel = (i % 16 == 9);
-		/* Reset bank/program */
-		ch->bank_msb = 0;
-		ch->bank_lsb = 0;
-		ch->program = 0;
-		/* Look up the default preset */
-		SS_BasicPreset *p = find_preset_all_banks(proc, 0, 0, 0,
-		                                          ch->drum_channel);
-		if(p) ch->preset = p;
+		/* The channel reset picks up the drum map, the default bank for the
+		 * new system and program 0 (and with it the preset), so forcing bank
+		 * and program here would only overwrite them with the GS values. */
 	}
 
 	ss_processor_update_active_effects(proc);
 
 	ss_processor_event_emit(proc, SS_EVENT_STOP_ALL, -1, 0, 0);
+}
+
+void ss_processor_system_reset(SS_Processor *proc) {
+	ss_processor_system_reset_to(proc, SS_SYSTEM_GS);
 }
 
 void ss_processor_set_midi_volume(SS_Processor *proc, double volume) {

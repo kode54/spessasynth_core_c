@@ -166,21 +166,23 @@ void ss_sysex_universal(SS_Processor *proc, const uint8_t *syx, size_t len, doub
 
 		case 0x09: /* GM system */
 			if(len < 4) break;
+			/* Upstream resets with the requested system as its argument, so the
+			 * channel resets adopt that mode's drum map; an unrecognised ID
+			 * leaves the synthesizer untouched. */
 			switch(syx[3]) {
 				default:
 					/* Unrecognized General MIDI system message */
 					break;
 				case 0x01:
-					proc->midi_params.system = SS_SYSTEM_GM;
+					ss_processor_system_reset_to(proc, SS_SYSTEM_GM);
 					break;
 				case 0x02:
-					proc->midi_params.system = SS_SYSTEM_GS;
+					ss_processor_system_reset_to(proc, SS_SYSTEM_GS);
 					break;
 				case 0x03:
-					proc->midi_params.system = SS_SYSTEM_GM2;
+					ss_processor_system_reset_to(proc, SS_SYSTEM_GM2);
 					break;
 			}
-			ss_processor_system_reset(proc);
 			break;
 
 		case 0x08: /* MIDI Tuning Standard */

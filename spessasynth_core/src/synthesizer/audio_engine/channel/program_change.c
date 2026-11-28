@@ -33,10 +33,10 @@ void ss_channel_program_change(SS_MIDIChannel *ch, int program) {
 	if(ch->synth && ch->synth->midi_params.system == SS_SYSTEM_XG &&
 	   (ch->channel_number % 16) != 9) {
 		const bool is_drum_kit = ch->bank_msb == 120 || ch->bank_msb == 127 || ch->bank_msb == 126;
-		if(ch->midi_params.drum_map == 0 && is_drum_kit)
-			ch->midi_params.drum_map = 3;
-		else if(ch->midi_params.drum_map == 3 && !is_drum_kit)
-			ch->midi_params.drum_map = 0;
+		if(ch->midi_params.drum_map == SS_MELODIC_MAP && is_drum_kit)
+			ch->midi_params.drum_map = SS_DEFAULT_XG_DRUM_MAP + 1;
+		else if(ch->midi_params.drum_map == SS_DEFAULT_XG_DRUM_MAP + 1 && !is_drum_kit)
+			ch->midi_params.drum_map = SS_MELODIC_MAP;
 	}
 	ch->program = (uint8_t)(program & 0x7F);
 	/* Look up preset in the soundbank(s) via processor */
