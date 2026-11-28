@@ -37,12 +37,20 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 	/*  data[0]=0x43, data[1]=0x10 (parameter change), data[2]=0x4c (XG),
 	          data[3]=addr1, data[4]=addr2, data[5]=addr3, data[6]=value */
 	if(len < 7) return;
-	if(syx[1] != 0x10 || syx[2] != 0x4c) return;
+	/* Any parameter-change status 1n; the bulk dump (0n) and request (2n, 3n)
+	 * statuses are laid out differently and are not handled. */
+	if((syx[1] & 0xf0) != 0x10 || syx[2] != 0x4c) return;
 
 	uint8_t a1 = syx[3];
 	uint8_t a2 = syx[4];
 	uint8_t a3 = syx[5];
 	uint8_t data = syx[6];
+
+	/* GM only accepts the mode messages (XG system on, all-parameter reset);
+	 * every other XG parameter is ignored while the system is GM. */
+	if(proc->midi_params.system == SS_SYSTEM_GM &&
+	   !(a1 == 0x00 && a2 == 0x00 && (a3 == 0x7e || a3 == 0x7f)))
+		return;
 
 	/* XG System parameters (addr1=0x00, addr2=0x00) */
 	if(a1 == 0x00 && a2 == 0x00) {
@@ -82,6 +90,16 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 	/* XG Effect block parameters (addr1=0x02, addr2=0x01): reverb, chorus and
 	 * variation type/return, variation connection/part. */
 	if(a1 == 0x02 && a2 == 0x01) {
+		/* Each address group is gated on its own lock flag. */
+		const bool is_reverb = a3 == 0x00 || (a3 >= 0x02 && a3 <= 0x0d) ||
+		                       (a3 >= 0x10 && a3 <= 0x15);
+		if(is_reverb && proc->system_params.xg_reverb_lock) return;
+		const bool is_chorus = a3 == 0x20 || (a3 >= 0x22 && a3 <= 0x2e) ||
+		                       (a3 >= 0x30 && a3 <= 0x35);
+		if(is_chorus && proc->system_params.xg_chorus_lock) return;
+		const bool is_variation = a3 == 0x40 || (a3 >= 0x42 && a3 <= 0x5b) ||
+		                          (a3 >= 0x70 && a3 <= 0x75);
+		if(is_variation && proc->system_params.xg_variation_lock) return;
 		switch(a3) {
 			case 0x00: /* Reverb type (MSB<<8 | LSB) */
 				if(len >= 8)
@@ -144,7 +162,9 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 				proc->xg_variation_insertion = (data == 0);
 				break;
 			case 0x5b: /* Variation part number */
-				proc->xg_variation->part_number = (int)data + channel_offset;
+				/* No channel offset: the part number indexes the processor's
+				 * channel array directly, as upstream does. */
+				proc->xg_variation->part_number = (int)data;
 				break;
 			case 0x42: case 0x44: case 0x46: case 0x48: case 0x4a:
 			case 0x4c: case 0x4e: case 0x50: case 0x52: case 0x54: /* Variation params 0-9 (14-bit) */
@@ -157,6 +177,38 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 					proc->xg_variation->processor->set_parameter(proc->xg_variation->processor, a3 - 0x66, data);
 				break;
 			default:
+				break;
+		}
+		return;
+	}
+
+	/* XG EFFECT 2 (addr1=0x03, addr2=insertion unit 0-3).  Each unit runs on one
+	 * part: the part named at addr3=0x0c renders through it instead of dry. */
+	if(a1 == 0x03) {
+		if(proc->system_params.xg_insertion_lock) return;
+		if(a2 >= SS_XG_INSERTION_COUNT) return;
+		SS_XGEffectBlock *ins = proc->xg_insertion[a2];
+		switch(a3) {
+			default:
+				break;
+			case 0x00: /* Type (MSB<<8 | LSB) */
+				if(len >= 8)
+					ss_xg_block_set_type(ins, ((uint32_t)syx[6] << 8) | syx[7]);
+				break;
+			case 0x02: case 0x03: case 0x04: case 0x05: case 0x06:
+			case 0x07: case 0x08: case 0x09: case 0x0a: case 0x0b: /* Params 0-9 */
+				ss_xg_block_set_parameter(ins, a3 - 0x02, data);
+				break;
+			case 0x0c: /* Part number */
+				ins->part_number = (int)data;
+				break;
+			case 0x20: case 0x21: case 0x22: case 0x23: case 0x24: case 0x25: /* Params 10-15 */
+				ss_xg_block_set_parameter(ins, a3 - 0x16, data);
+				break;
+			case 0x30: case 0x32: case 0x34: case 0x36: case 0x38:
+			case 0x3a: case 0x3c: case 0x3e: case 0x40: case 0x42: /* Params 0-9 (14-bit) */
+				if(len >= 8)
+					ss_xg_block_set_parameter(ins, (a3 - 0x30) >> 1, ((int)data << 7) | syx[7]);
 				break;
 		}
 		return;

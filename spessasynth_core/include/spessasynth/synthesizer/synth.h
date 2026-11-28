@@ -380,6 +380,13 @@ typedef struct {
 	 * (SysEx 0x21), the commit that copies them into a part, and the reset of
 	 * the kits themselves. */
 	bool user_drum_lock;
+	/* Upstream gates the XG reverb/chorus/variation blocks and the four EFFECT
+	 * 2 units with four flags separate from the GS ones above: locking the GS
+	 * reverb macro does not lock the XG reverb block, and vice versa. */
+	bool xg_reverb_lock;
+	bool xg_chorus_lock;
+	bool xg_variation_lock;
+	bool xg_insertion_lock;
 
 	bool black_midi_mode; /* force note killing instead of releasing */
 	int device_id; /* SysEx device ID, -1 accepts all */
@@ -498,6 +505,10 @@ typedef enum {
 	SS_GLOBAL_SYS_INSERTION_EFFECT_LOCK,
 	SS_GLOBAL_SYS_DRUM_LOCK,
 	SS_GLOBAL_SYS_USER_DRUM_LOCK,
+	SS_GLOBAL_SYS_XG_REVERB_LOCK,
+	SS_GLOBAL_SYS_XG_CHORUS_LOCK,
+	SS_GLOBAL_SYS_XG_VARIATION_LOCK,
+	SS_GLOBAL_SYS_XG_INSERTION_LOCK,
 	SS_GLOBAL_SYS_BLACK_MIDI_MODE,
 	SS_GLOBAL_SYS_DEVICE_ID,
 	SS_GLOBAL_SYS_GAIN,

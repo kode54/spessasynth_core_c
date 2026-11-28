@@ -77,4 +77,80 @@ for (const [conn, label] of [[0, "Insertion"], [1, "System"]] as [number, string
     await emit(t, `XG Synth Variation ${label}`);
 }
 
+// EFFECT 2 (insertion) units.  Each unit is per-part: the part bound at
+// addr3 0x0c renders through the unit instead of dry, so the binding is set
+// before the type.  Nothing in upstream's corpus sends addr1 0x03, so this is
+// the only coverage of the four units and of xg_route_insertion_sends.
+const INSERTION: [number, number, string][] = [
+    [0x01, 0x00, "Hall1"], [0x05, 0x00, "DelayLCR"], [0x07, 0x00, "Echo"],
+    [0x41, 0x00, "Chorus1"], [0x43, 0x00, "Flanger1"], [0x44, 0x00, "Symphonic"],
+    [0x45, 0x00, "Rotary"], [0x46, 0x00, "Tremolo"], [0x47, 0x00, "AutoPan"],
+    [0x48, 0x00, "Phaser1"], [0x49, 0x00, "Distortion"], [0x4a, 0x00, "Overdrive"],
+    [0x4b, 0x00, "AmpSim"], [0x4c, 0x00, "ThreeBandEQ"], [0x4d, 0x00, "TwoBandEQ"],
+    [0x4e, 0x00, "AutoWah"]
+];
+for (const [msb, lsb, name] of INSERTION) {
+    const t = new MIDITestMaker(`XG Insertion ${name}`, { system: "xg" });
+    t.init(0, 0, 0, { reverbDepth: 96, chorusDepth: 64, variationDepth: 0 });
+    t.xg(0x03, 0, 0x0c, [0]); // unit 0 → part 0
+    t.xg(0x03, 0, 0x00, [msb, lsb]);
+    t.wait(480);
+    pattern(t);
+    await emit(t, `XG Insertion ${name}`);
+}
+
+// Two parts, only the second bound: part 0 stays dry, part 1 is inserted.
+{
+    const t = new MIDITestMaker("XG Insertion Part Routing", { system: "xg" });
+    t.init(0, 0, 0, { reverbDepth: 96, chorusDepth: 64, variationDepth: 0 });
+    t.switchChannel(1);
+    t.init(0, 0, 24, { reverbDepth: 96, chorusDepth: 64, variationDepth: 0 });
+    t.xg(0x03, 1, 0x0c, [1]); // unit 1 → part 1
+    t.xg(0x03, 1, 0x00, [0x49, 0x00]); // DISTORTION
+    t.switchChannel(0);
+    t.wait(480);
+    pattern(t);
+    t.switchChannel(1);
+    pattern(t);
+    await emit(t, "XG Insertion Part Routing");
+}
+
+// Parameter forms: the 8-bit block (addr3 0x02..0x0b) and the 14-bit block
+// (addr3 0x30..0x42 step 2) both address parameters 0-9 of the unit; here both
+// sweep DISTORTION parameter 1, clamped to its range by both engines.
+for (const wide of [false, true]) {
+    const t = new MIDITestMaker(`XG Insertion Drive ${wide ? "14bit" : "8bit"}`,
+        { system: "xg" });
+    t.init(0, 0, 0, { reverbDepth: 96, chorusDepth: 64, variationDepth: 0 });
+    t.xg(0x03, 0, 0x0c, [0]);
+    t.xg(0x03, 0, 0x00, [0x49, 0x00]); // DISTORTION
+    for (let i = 0; i <= 16; i++) {
+        const value = (i * 127) >> 4;
+        if (wide) {
+            // 14-bit pair: value = (MSB << 7) | LSB, scaled into 0..16383.
+            const v14 = value * 128;
+            t.xg(0x03, 0, 0x32, [(v14 >> 7) & 0x7f, v14 & 0x7f]);
+        } else {
+            t.xg(0x03, 0, 0x03, [value]);
+        }
+        t.note(48 + i, 120).wait(240);
+    }
+    await emit(t, `XG Insertion Drive ${wide ? "14bit" : "8bit"}`);
+}
+
+// An XG reset drops the unit's type and its part binding, so the part is dry
+// again after the reset (upstream DefaultXGInsertion.reset).
+{
+    const t = new MIDITestMaker("XG Insertion Reset Drops Unit", { system: "xg" });
+    t.init(0, 0, 0, { reverbDepth: 96, chorusDepth: 64, variationDepth: 0 });
+    t.xg(0x03, 0, 0x0c, [0]);
+    t.xg(0x03, 0, 0x00, [0x49, 0x00]);
+    t.wait(480);
+    pattern(t);
+    t.reset("xg");
+    t.wait(480);
+    pattern(t);
+    await emit(t, "XG Insertion Reset Drops Unit");
+}
+
 console.log("done: " + OUT);

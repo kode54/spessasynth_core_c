@@ -1101,16 +1101,27 @@ void ss_processor_system_reset_to(SS_Processor *proc, SS_MIDISystem system) {
 
 	/* Reset the XG effect blocks to their defaults (upstream reset() resets
 	 * them regardless of the target system). Variation defaults to insertion
-	 * connection, part 127. */
-	if(proc->xg_reverb) ss_xg_block_reset(proc->xg_reverb);
-	if(proc->xg_chorus) ss_xg_block_reset(proc->xg_chorus);
-	if(proc->xg_variation) {
+	 * connection, part 127.  Each block is skipped when its own XG lock is set
+	 * -- upstream gates these on xgReverbLock / xgChorusLock / xgVariationLock
+	 * / xgInsertionLock, which are separate flags from the GS locks above.  An
+	 * insertion unit also drops its part binding, like upstream's
+	 * DefaultXGInsertion.reset override. */
+	if(!proc->system_params.xg_reverb_lock && proc->xg_reverb)
+		ss_xg_block_reset(proc->xg_reverb);
+	if(!proc->system_params.xg_chorus_lock && proc->xg_chorus)
+		ss_xg_block_reset(proc->xg_chorus);
+	if(!proc->system_params.xg_variation_lock && proc->xg_variation) {
 		ss_xg_block_reset(proc->xg_variation);
 		proc->xg_variation->part_number = 127;
+		proc->xg_variation_insertion = true;
 	}
-	for(int i = 0; i < SS_XG_INSERTION_COUNT; i++)
-		if(proc->xg_insertion[i]) ss_xg_block_reset(proc->xg_insertion[i]);
-	proc->xg_variation_insertion = true;
+	if(!proc->system_params.xg_insertion_lock) {
+		for(int i = 0; i < SS_XG_INSERTION_COUNT; i++) {
+			if(!proc->xg_insertion[i]) continue;
+			ss_xg_block_reset(proc->xg_insertion[i]);
+			proc->xg_insertion[i]->part_number = 127;
+		}
+	}
 
 	/* Reset GS user drums -- before the channels, so a channel reset that
 	 * re-resolves into a user kit sees the default bindings. */

@@ -225,6 +225,10 @@ void ss_processor_init_parameters(SS_Processor *proc) {
 	sp->insertion_effect_lock = false;
 	sp->drum_lock = false;
 	sp->user_drum_lock = false;
+	sp->xg_reverb_lock = false;
+	sp->xg_chorus_lock = false;
+	sp->xg_variation_lock = false;
+	sp->xg_insertion_lock = false;
 	sp->black_midi_mode = false;
 	sp->device_id = -1;
 	sp->gain = 1.0;
@@ -295,6 +299,18 @@ void ss_processor_set_system_parameter(SS_Processor *proc,
 			break;
 		case SS_GLOBAL_SYS_USER_DRUM_LOCK:
 			sp->user_drum_lock = value != 0.0;
+			break;
+		case SS_GLOBAL_SYS_XG_REVERB_LOCK:
+			sp->xg_reverb_lock = value != 0.0;
+			break;
+		case SS_GLOBAL_SYS_XG_CHORUS_LOCK:
+			sp->xg_chorus_lock = value != 0.0;
+			break;
+		case SS_GLOBAL_SYS_XG_VARIATION_LOCK:
+			sp->xg_variation_lock = value != 0.0;
+			break;
+		case SS_GLOBAL_SYS_XG_INSERTION_LOCK:
+			sp->xg_insertion_lock = value != 0.0;
 			break;
 		case SS_GLOBAL_SYS_BLACK_MIDI_MODE:
 			sp->black_midi_mode = value != 0.0;
