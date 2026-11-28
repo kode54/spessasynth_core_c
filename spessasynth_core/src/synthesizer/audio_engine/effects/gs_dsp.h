@@ -40,6 +40,9 @@ void ss_gs_fo_lowpass(SS_GSFirstOrder *f, double freq, double gain);
 void ss_gs_fo_damp_pole(SS_GSFirstOrder *f, double pole);
 /* H(s) = gain (s + scale) / (s + gain*scale), bilinear at the host rate. */
 void ss_gs_fo_analog(SS_GSFirstOrder *f, double gain, double scale, double product);
+/* H(s) = k (s + zero) / (s + pole); both corners prewarped in Hz, a negative
+ * zero is a right-half-plane zero, k is the gain at Nyquist. */
+void ss_gs_fo_pole_zero(SS_GSFirstOrder *f, double zeroHz, double poleHz, double k);
 void ss_gs_fo_low_shelf(SS_GSFirstOrder *f, double freq, double gainDb);
 void ss_gs_fo_high_shelf(SS_GSFirstOrder *f, double freq, double gainDb);
 float ss_gs_fo_process(SS_GSFirstOrder *f, float x);

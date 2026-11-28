@@ -20,6 +20,8 @@ static const SS_InsertionEntry INSERTION_EFFECT_LIST[] = {
 	{ 0x0100, ss_insertion_stereo_eq_create },
 	{ 0x0120, ss_insertion_phaser_create },
 	{ 0x0121, ss_insertion_auto_wah_create },
+	{ 0x0110, ss_insertion_overdrive_create },
+	{ 0x0111, ss_insertion_distortion_create },
 	{ 0x0125, ss_insertion_tremolo_create },
 	{ 0x0126, ss_insertion_auto_pan_create },
 	{ 0x1108, ss_insertion_ph_auto_wah_create }

@@ -77,6 +77,9 @@ void ss_gs_fo_analog(SS_GSFirstOrder *f, double gain, double scale, double produ
 	ss_gs_fo_set(f, (gain * (1 + scale)) / (1 + product),
 		(gain * (scale - 1)) / (1 + product), (1 - product) / (1 + product));
 }
+void ss_gs_fo_pole_zero(SS_GSFirstOrder *f, double zeroHz, double poleHz, double k) {
+	ss_gs_fo_analog(f, k, prewarp(zeroHz, f->sr), prewarp(poleHz, f->sr));
+}
 void ss_gs_fo_low_shelf(SS_GSFirstOrder *f, double freq, double gainDb) {
 	const double w = prewarp(freq, f->sr);
 	const double g = pow(10.0, gainDb / 20.0);

@@ -486,3 +486,279 @@ void ss_efx_wah_clear(SS_EFXWah *w) {
 	ss_gs_fo_clear(&w->side1); ss_gs_fo_clear(&w->side2);
 	w->envelope = 0; w->coefficient = 0; w->last_coefficient = -1;
 }
+
+/* ── Oversampler ─────────────────────────────────────────────────────────── */
+
+static double bessel_i0(double x) {
+	double sum = 1, term = 1;
+	for(int k = 1; k < 32; k++) {
+		term *= (x / (2.0 * k)) * (x / (2.0 * k));
+		sum += term;
+	}
+	return sum;
+}
+static double kaiser_win(double t, double beta) {
+	return bessel_i0(beta * sqrt(1 - t * t)) / bessel_i0(beta);
+}
+
+void ss_efx_oversampler_init(SS_EFXOversampler *o) {
+	const double beta = 8.0;
+	for(int i = 0; i < SS_EFX_OS_TAPS; i++) {
+		const double t = (i - (SS_EFX_OS_TAPS - 1) / 2.0) / 2.0;
+		const double sinc = t == 0 ? 1 : sin(M_PI * t) / (M_PI * t);
+		o->taps[i] = 0.5 * sinc * kaiser_win((i - (SS_EFX_OS_TAPS - 1) / 2.0) /
+			((SS_EFX_OS_TAPS - 1) / 2.0), beta);
+	}
+	ss_efx_oversampler_clear(o);
+	o->first = 0; o->second = 0;
+}
+void ss_efx_oversampler_up(SS_EFXOversampler *o, double x) {
+	for(int i = SS_EFX_OS_TAPS - 1; i > 0; i--) o->input[i] = o->input[i - 1];
+	o->input[0] = x;
+	/* Zero stuffing: the even taps make the first sample, the odd ones the
+	 * second (times 2 for the zeros). */
+	double first = 0, second = 0;
+	for(int i = 0; i < SS_EFX_OS_TAPS; i += 2) first += o->taps[i] * o->input[i >> 1];
+	for(int i = 1; i < SS_EFX_OS_TAPS; i += 2) second += o->taps[i] * o->input[i >> 1];
+	o->first = 2 * first;
+	o->second = 2 * second;
+}
+double ss_efx_oversampler_down(SS_EFXOversampler *o, double first, double second) {
+	for(int i = SS_EFX_OS_TAPS - 1; i >= 2; i--) o->doubled[i] = o->doubled[i - 2];
+	o->doubled[1] = first;
+	o->doubled[0] = second;
+	double y = 0;
+	for(int i = 0; i < SS_EFX_OS_TAPS; i++) y += o->taps[i] * o->doubled[i];
+	return y;
+}
+void ss_efx_oversampler_clear(SS_EFXOversampler *o) {
+	memset(o->input, 0, sizeof(o->input));
+	memset(o->doubled, 0, sizeof(o->doubled));
+}
+
+/* ── State variable filter ───────────────────────────────────────────────── */
+
+void ss_efx_svf_highpass(SS_EFXBiquad *b, double freq, double q) {
+	/* The poles of the 32 kHz Chamberlin filter on the analog side, moved to
+	 * the host rate's prewarped axis. */
+	const double k = 2 * sin(M_PI * freq / SS_GS_HARDWARE_RATE);
+	const double dk = k / q;
+	const double s2 = 4 - 2 * dk - k * k;
+	const double w32 = k / sqrt(s2);
+	const double w = prewarp((SS_GS_HARDWARE_RATE / M_PI) * atan(w32), b->sr);
+	const double resonance = (k * sqrt(s2)) / (2 * dk);
+	/* The Chamberlin high pass is (1 - z^-1)^2 over its poles: 4 s^2 analog. */
+	ss_efx_biquad_analog(b, 4 / s2, 0, 0, 1, w / resonance, w * w);
+}
+void ss_efx_svf_lowpass(SS_EFXBiquad *b, double freq, double q) {
+	const double k = 2 * sin(M_PI * freq / SS_GS_HARDWARE_RATE);
+	const double dk = k / q;
+	const double s2 = 4 - 2 * dk - k * k;
+	const double w32 = k / sqrt(s2);
+	const double w = prewarp((SS_GS_HARDWARE_RATE / M_PI) * atan(w32), b->sr);
+	const double resonance = (k * sqrt(s2)) / (2 * dk);
+	/* The Chamberlin low pass is k^2 z^-1 over its poles: unity at DC and a
+	 * real zero pair at +-1 on the analog side (8 kHz prewarped at 32 kHz). */
+	const double zero = prewarp(SS_GS_HARDWARE_RATE / 4.0, b->sr);
+	ss_efx_biquad_analog(b, -(w * w) / (zero * zero), 0, w * w, 1, w / resonance, w * w);
+}
+
+/* ── Drive ───────────────────────────────────────────────────────────────── */
+
+/* The level compensation of the guitar drives (DRIVE_B). */
+static const uint8_t GUITAR_POST_GAIN[7] = { 58, 58, 29, 21, 17, 15, 14 };
+static const uint8_t HUMANIZER_POST_GAIN[11] = { 77, 77, 38, 25, 19, 16, 14, 13, 12, 11, 10 };
+
+static void design_guitar_overdrive(SS_GSFirstOrder *pre1, SS_GSFirstOrder *pre2,
+                                    SS_GSFirstOrder *pre3, SS_GSFirstOrder *post,
+                                    SS_EFXBiquad *peak) {
+	ss_gs_fo_highpass(pre1, 328.5);
+	ss_gs_fo_highpass(pre2, 202.9);
+	ss_gs_fo_lowpass(pre3, 2368, 1);
+	ss_gs_fo_high_shelf(post, 1002, -10.08);
+	ss_efx_biquad_off(peak);
+}
+const SS_EFXDrivePreset SS_EFX_DRIVE_GUITAR_OVERDRIVE = {
+	8 * 0.99602 * 0.97959, GUITAR_POST_GAIN, 7, 127.0 / 128.0,
+	design_guitar_overdrive, NULL
+};
+
+static void design_guitar_distortion(SS_GSFirstOrder *pre1, SS_GSFirstOrder *pre2,
+                                     SS_GSFirstOrder *pre3, SS_GSFirstOrder *post,
+                                     SS_EFXBiquad *peak) {
+	/* The zero sits in the right half plane: the lows come back inverted. */
+	ss_gs_fo_pole_zero(pre1, -84.12, 678.1, 1.0083);
+	ss_gs_fo_off(pre2);
+	ss_gs_fo_lowpass(pre3, 1548, 1);
+	ss_gs_fo_high_shelf(post, 202.9, -6.06);
+	ss_efx_biquad_peaking(peak, 1063.9, 0.53, -6.02);
+}
+const SS_EFXDrivePreset SS_EFX_DRIVE_GUITAR_DISTORTION = {
+	(32 * 127) / 128.0, GUITAR_POST_GAIN, 7, 1,
+	design_guitar_distortion, NULL
+};
+
+/* The Distortion of the combinations and multis: a plain 678.1 Hz high pass
+ * in front instead of the low cut, and its own level compensation. */
+static void design_guitar_distortion_hp(SS_GSFirstOrder *pre1, SS_GSFirstOrder *pre2,
+                                        SS_GSFirstOrder *pre3, SS_GSFirstOrder *post,
+                                        SS_EFXBiquad *peak) {
+	design_guitar_distortion(pre1, pre2, pre3, post, peak);
+	ss_gs_fo_highpass(pre1, 678.1);
+}
+static const uint8_t DISTORTION_HP_POST_GAIN[6] = { 35, 35, 22, 19, 18, 17 };
+const SS_EFXDrivePreset SS_EFX_DRIVE_GUITAR_DISTORTION_HP = {
+	(32 * 127) / 128.0, DISTORTION_HP_POST_GAIN, 6, 1,
+	design_guitar_distortion_hp, NULL
+};
+
+static void design_no_filters(SS_GSFirstOrder *pre1, SS_GSFirstOrder *pre2,
+                              SS_GSFirstOrder *pre3, SS_GSFirstOrder *post,
+                              SS_EFXBiquad *peak) {
+	ss_gs_fo_off(pre1); ss_gs_fo_off(pre2); ss_gs_fo_off(pre3);
+	ss_gs_fo_off(post);
+	ss_efx_biquad_off(peak);
+}
+const SS_EFXDrivePreset SS_EFX_DRIVE_HUMANIZER = {
+	2, HUMANIZER_POST_GAIN, 11, 127.0 / 128.0, design_no_filters, NULL
+};
+const SS_EFXDrivePreset SS_EFX_DRIVE_ROTARY_MULTI = {
+	2, HUMANIZER_POST_GAIN, 11, 0.5, design_no_filters, NULL
+};
+
+void ss_efx_drive_init(SS_EFXDrive *d, double sr) {
+	ss_gs_fo_init(&d->dcBlocker, sr);
+	ss_gs_fo_highpass(&d->dcBlocker, 19.88);
+	ss_gs_fo_init(&d->pre1, sr);
+	ss_gs_fo_init(&d->pre2, sr);
+	ss_gs_fo_init(&d->pre3, sr);
+	ss_gs_fo_init(&d->post, sr);
+	ss_efx_biquad_init(&d->peak, sr);
+	ss_efx_biquad_init(&d->bassPre, sr);
+	ss_efx_biquad_init(&d->bassPost, sr);
+	d->oversampler = sr < SS_GS_HARDWARE_RATE
+		? (SS_EFXOversampler *)malloc(sizeof(SS_EFXOversampler)) : NULL;
+	if(d->oversampler) ss_efx_oversampler_init(d->oversampler);
+	d->preset = &SS_EFX_DRIVE_GUITAR_OVERDRIVE;
+	d->bass = false;
+	d->input = 0; d->gain = 0; d->postGain = 0;
+}
+void ss_efx_drive_free(SS_EFXDrive *d) {
+	free(d->oversampler);
+	d->oversampler = NULL;
+}
+void ss_efx_drive_set_preset(SS_EFXDrive *d, const SS_EFXDrivePreset *preset) {
+	d->preset = preset;
+	preset->design(&d->pre1, &d->pre2, &d->pre3, &d->post, &d->peak);
+	d->bass = preset->designBass != NULL;
+	if(preset->designBass) preset->designBass(&d->bassPre, &d->bassPost);
+	else {
+		ss_efx_biquad_off(&d->bassPre);
+		ss_efx_biquad_off(&d->bassPost);
+	}
+}
+void ss_efx_drive_set_drive(SS_EFXDrive *d, int drive) {
+	const SS_EFXDrivePreset *p = d->preset;
+	const int dn = drive < 1 ? 1 : drive;
+	d->gain = p->gain * dn;
+	const int index = dn < p->postGainLength ? dn : p->postGainLength - 1;
+	d->postGain = (p->postGain[index] / 128.0) * p->postFilterGain;
+}
+
+/* The hard clip and the waveshaper: linear (x 0.875) below a quarter of
+ * full scale, then a quadratic saturation flattening out at full scale. */
+static double drive_shape(double x) {
+	const double c = fmax(-1, fmin(1, x));
+	return c * (0.875 - 0.5 * fmax(0, 0.9921875 * fabs(c) - 0.25));
+}
+
+double ss_efx_drive_process(SS_EFXDrive *d, double x) {
+	const double blocked = ss_gs_fo_process(&d->dcBlocker, (float)x);
+	d->input = blocked;
+	double y = ss_gs_fo_process(&d->pre1, (float)blocked);
+	y = ss_gs_fo_process(&d->pre2, (float)y);
+	y = ss_gs_fo_process(&d->pre3, (float)y);
+	if(d->bass) y = ss_efx_biquad_process(&d->bassPre, y);
+	y *= d->gain;
+	if(d->oversampler) {
+		ss_efx_oversampler_up(d->oversampler, y);
+		y = ss_efx_oversampler_down(d->oversampler,
+			drive_shape(d->oversampler->first),
+			drive_shape(d->oversampler->second));
+	} else {
+		y = drive_shape(y);
+	}
+	y = ss_efx_biquad_process(&d->peak, (double)ss_gs_fo_process(&d->post, (float)y));
+	if(d->bass) y = ss_efx_biquad_process(&d->bassPost, y);
+	return d->postGain * y;
+}
+void ss_efx_drive_clear(SS_EFXDrive *d) {
+	ss_gs_fo_clear(&d->dcBlocker);
+	d->input = 0;
+	ss_gs_fo_clear(&d->pre1); ss_gs_fo_clear(&d->pre2); ss_gs_fo_clear(&d->pre3);
+	ss_gs_fo_clear(&d->post);
+	ss_efx_biquad_clear(&d->peak);
+	ss_efx_biquad_clear(&d->bassPre); ss_efx_biquad_clear(&d->bassPost);
+	if(d->oversampler) ss_efx_oversampler_clear(d->oversampler);
+}
+
+/* ── Amp simulator ───────────────────────────────────────────────────────── */
+
+void ss_efx_amp_sim_init(SS_EFXAmpSim *a, double sr) {
+	ss_gs_fo_init(&a->shelf, sr);
+	ss_efx_biquad_init(&a->highPass, sr);
+	ss_efx_biquad_init(&a->cabinet, sr);
+	ss_efx_biquad_init(&a->lowPass, sr);
+	/* The cabinet echo of the 3 Stack: 27 samples on the hardware. */
+	a->combDelay = (27.0 / SS_GS_HARDWARE_RATE) * sr;
+	ss_gs_delay_init(&a->comb, (unsigned)ceil(a->combDelay) + 1);
+	a->gain = 0; a->echo = 0;
+}
+void ss_efx_amp_sim_free(SS_EFXAmpSim *a) { ss_gs_delay_free(&a->comb); }
+void ss_efx_amp_sim_set_type(SS_EFXAmpSim *a, int type) {
+	switch(type) {
+		case 0: /* Small */
+			ss_gs_fo_low_shelf(&a->shelf, 995, -6);
+			ss_efx_svf_highpass(&a->highPass, 200, 128.0 / 85);
+			/* +6 dB at 500 Hz */
+			ss_efx_biquad_pole_zero(&a->cabinet, 499.4, 2, 499.1, 1);
+			ss_efx_svf_lowpass(&a->lowPass, 4000, 128.0 / 85);
+			a->gain = 0.565; a->echo = 0;
+			break;
+		case 1: /* Built-In: -10 dB at 396 Hz */
+			ss_gs_fo_off(&a->shelf);
+			ss_efx_svf_highpass(&a->highPass, 100, 128.0 / 127);
+			ss_efx_biquad_pole_zero(&a->cabinet, 395.7, 0.4946, 395.3, 1.5645);
+			ss_efx_svf_lowpass(&a->lowPass, 4000, 128.0 / 127);
+			a->gain = 1.7543; a->echo = 0;
+			break;
+		case 2: /* 2 Stack */
+			ss_gs_fo_off(&a->shelf);
+			ss_efx_svf_highpass(&a->highPass, 100, 128.0 / 85);
+			ss_efx_biquad_off(&a->cabinet);
+			ss_efx_svf_lowpass(&a->lowPass, 3500, 128.0 / 85);
+			a->gain = 1.0749; a->echo = 0;
+			break;
+		default: /* 3 Stack: a resonance at 95 Hz over a dip at 109 Hz, +2.4 dB at DC */
+			ss_gs_fo_low_shelf(&a->shelf, 1390, -6);
+			ss_efx_svf_highpass(&a->highPass, 100, 2);
+			ss_efx_biquad_pole_zero(&a->cabinet, 94.94, 2.575, 109.1, 1.85);
+			ss_efx_svf_lowpass(&a->lowPass, 4000, 128.0 / 85);
+			a->gain = 1.3038; a->echo = 0.4648;
+			break;
+	}
+}
+double ss_efx_amp_sim_process(SS_EFXAmpSim *a, double x) {
+	double y = ss_efx_biquad_process(&a->highPass, (double)ss_gs_fo_process(&a->shelf, (float)x));
+	y = ss_efx_biquad_process(&a->cabinet, y);
+	y = ss_efx_biquad_process(&a->lowPass, y);
+	ss_gs_delay_write(&a->comb, (float)y);
+	return a->gain * y + a->echo * ss_gs_delay_read_linear(&a->comb, a->combDelay);
+}
+void ss_efx_amp_sim_clear(SS_EFXAmpSim *a) {
+	ss_gs_fo_clear(&a->shelf);
+	ss_efx_biquad_clear(&a->highPass);
+	ss_efx_biquad_clear(&a->cabinet);
+	ss_efx_biquad_clear(&a->lowPass);
+	ss_gs_delay_clear(&a->comb);
+}

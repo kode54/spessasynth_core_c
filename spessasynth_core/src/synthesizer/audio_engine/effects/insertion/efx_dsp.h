@@ -171,4 +171,80 @@ void ss_efx_wah_set_envelope(SS_EFXWah *w, bool on);
 double ss_efx_wah_process(SS_EFXWah *w, double x);
 void ss_efx_wah_clear(SS_EFXWah *w);
 
+/* Twice the rate around a nonlinear stage: up makes two samples at the
+ * double rate, down takes two back, both through the same Kaiser-windowed
+ * half-band sinc. */
+#define SS_EFX_OS_TAPS 31
+typedef struct {
+	double taps[SS_EFX_OS_TAPS], input[SS_EFX_OS_TAPS], doubled[SS_EFX_OS_TAPS];
+	double first, second;
+} SS_EFXOversampler;
+
+void ss_efx_oversampler_init(SS_EFXOversampler *o);
+void ss_efx_oversampler_up(SS_EFXOversampler *o, double x);
+double ss_efx_oversampler_down(SS_EFXOversampler *o, double first, double second);
+void ss_efx_oversampler_clear(SS_EFXOversampler *o);
+
+/* The amp simulators' resonant band pass: the hardware's 32 kHz Chamberlin
+ * filter turned back into its analog prototype and designed again at the
+ * host rate. Both read the biquad's sample rate. */
+void ss_efx_svf_highpass(SS_EFXBiquad *b, double freq, double q);
+void ss_efx_svf_lowpass(SS_EFXBiquad *b, double freq, double q);
+
+/* The drive: DC blocker, three first order pre filters, a gain, a soft
+ * clipper (oversampled below 32 kHz), a first order post filter, a peaking
+ * dip, optional bass biquads, and a level compensation by drive. A preset
+ * names the fixed design and gains; call set_preset, then set_drive. input
+ * holds this sample after the DC blocker, for paths around a switched-off
+ * drive. */
+typedef struct {
+	double gain;                /* in front of the clipper, per drive step */
+	const uint8_t *postGain;    /* level compensation over 128, by drive */
+	int postGainLength;
+	double postFilterGain;      /* fixed gain of the post filters */
+	void (*design)(SS_GSFirstOrder *pre1, SS_GSFirstOrder *pre2,
+	               SS_GSFirstOrder *pre3, SS_GSFirstOrder *post,
+	               SS_EFXBiquad *peak);
+	void (*designBass)(SS_EFXBiquad *pre, SS_EFXBiquad *post); /* NULL: off */
+} SS_EFXDrivePreset;
+
+typedef struct {
+	SS_GSFirstOrder dcBlocker, pre1, pre2, pre3, post;
+	SS_EFXBiquad peak, bassPre, bassPost;
+	SS_EFXOversampler *oversampler; /* only below the hardware rate */
+	const SS_EFXDrivePreset *preset;
+	double input, gain, postGain;
+	bool bass;
+} SS_EFXDrive;
+
+extern const SS_EFXDrivePreset SS_EFX_DRIVE_GUITAR_OVERDRIVE;
+extern const SS_EFXDrivePreset SS_EFX_DRIVE_GUITAR_DISTORTION;
+extern const SS_EFXDrivePreset SS_EFX_DRIVE_GUITAR_DISTORTION_HP;
+extern const SS_EFXDrivePreset SS_EFX_DRIVE_HUMANIZER;
+extern const SS_EFXDrivePreset SS_EFX_DRIVE_ROTARY_MULTI;
+
+void ss_efx_drive_init(SS_EFXDrive *d, double sr);
+void ss_efx_drive_free(SS_EFXDrive *d);
+void ss_efx_drive_set_preset(SS_EFXDrive *d, const SS_EFXDrivePreset *preset);
+void ss_efx_drive_set_drive(SS_EFXDrive *d, int drive); /* 0 counts as 1 */
+double ss_efx_drive_process(SS_EFXDrive *d, double x);
+void ss_efx_drive_clear(SS_EFXDrive *d);
+
+/* The guitar amp simulator: a first order low shelf, a resonant high pass,
+ * a cabinet biquad, a resonant low pass and (3 Stack only) a short cabinet
+ * echo. The amp keeps running while switched off, so switching it on does
+ * not click; the caller switches its output. */
+typedef struct {
+	SS_GSFirstOrder shelf;
+	SS_EFXBiquad highPass, cabinet, lowPass;
+	SS_GSDelay comb;
+	double combDelay, gain, echo;
+} SS_EFXAmpSim;
+
+void ss_efx_amp_sim_init(SS_EFXAmpSim *a, double sr);
+void ss_efx_amp_sim_free(SS_EFXAmpSim *a);
+void ss_efx_amp_sim_set_type(SS_EFXAmpSim *a, int type); /* 0-3 */
+double ss_efx_amp_sim_process(SS_EFXAmpSim *a, double x);
+void ss_efx_amp_sim_clear(SS_EFXAmpSim *a);
+
 #endif /* SS_EFX_DSP_H */

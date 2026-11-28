@@ -84,6 +84,7 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/insertion/phaser.c
     src/synthesizer/audio_engine/effects/insertion/auto_pan.c
     src/synthesizer/audio_engine/effects/insertion/auto_wah.c
+    src/synthesizer/audio_engine/effects/insertion/drive.c
     src/synthesizer/audio_engine/effects/insertion/ph_auto_wah.c
     src/synthesizer/audio_engine/effects/insertion/tremolo.c
     src/synthesizer/audio_engine/effects/chorus/chorus.c

@@ -84,6 +84,8 @@ SS_InsertionProcessor *ss_insertion_thru_create(uint32_t type, uint32_t sample_r
 SS_InsertionProcessor *ss_insertion_stereo_eq_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 SS_InsertionProcessor *ss_insertion_phaser_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 SS_InsertionProcessor *ss_insertion_auto_wah_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+SS_InsertionProcessor *ss_insertion_overdrive_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+SS_InsertionProcessor *ss_insertion_distortion_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 SS_InsertionProcessor *ss_insertion_tremolo_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 SS_InsertionProcessor *ss_insertion_auto_pan_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 /* Shared SC-VA tremolo/auto-pan body (pan selects auto pan). */
