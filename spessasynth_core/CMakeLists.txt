@@ -86,6 +86,7 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/gs/dsp/blocks/kaiser.c
     src/synthesizer/audio_engine/effects/gs/dsp/blocks/crossfade.c
     src/synthesizer/audio_engine/effects/gs/dsp/blocks/modulated_delay.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/delay.c
     src/synthesizer/audio_engine/effects/gs/dsp/blocks/stereo_output.c
     src/synthesizer/audio_engine/effects/xg/xg_effect.c
     src/synthesizer/audio_engine/effects/xg/xg_dsp_program.c
@@ -123,6 +124,8 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/gs/dsp/effects/hexa_chorus.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/tremolo_chorus.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/space_d.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/stereo_delay.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/modulation_delay.c
     src/synthesizer/processor.c
     src/sequencer/sequencer.c
     src/sflist/sflist.c

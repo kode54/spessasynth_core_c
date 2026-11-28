@@ -26,6 +26,12 @@ double ss_efx_chorus_phase(int value);     /* 2 degrees per step, up to 180 */
  * 113, as a loop gain (98 % is 124/128). */
 double ss_efx_feedback_gain(int value);
 double ss_efx_resonance_gain(int value); /* RESONANCES[value] / 128 */
+/* The Dly3 column: 0 to 500 ms, whole 32 kHz samples rounded down, at least
+ * one sample. */
+double ss_efx_delay3(int value);
+/* The HF column: the delays' HF damp corner in Hz, infinite for Bypass
+ * (120-127). */
+double ss_efx_hf_damp(int value);
 
 /* One 32 kHz sample in ms, the shared stage's step between the left and the
  * right side. */

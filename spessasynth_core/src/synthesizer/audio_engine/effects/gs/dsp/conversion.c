@@ -44,6 +44,18 @@ double ss_efx_feedback_gain(int value) {
 	return (double)((percent * 127) / 100) / 128.0;
 }
 
+static double ss_efx_delay_time(int column, int value) {
+	const double samples = floor(ss_efx_conversion(value, column) * 32.0);
+	return (samples < 1.0 ? 1.0 : samples) / 32.0;
+}
+double ss_efx_delay3(int value) {
+	return ss_efx_delay_time(SS_EFX_COL_DLY3, value);
+}
+double ss_efx_hf_damp(int value) {
+	if(value >= 120) return INFINITY;
+	return ss_efx_conversion(value, SS_EFX_COL_HF);
+}
+
 static const uint8_t RESONANCES[128] = {
 	0, 1, 1, 2, 3, 3, 4, 4, 5, 6, 6, 7, 8, 8, 9, 10, 10, 11, 12, 12, 13, 14, 15, 15, 16, 17, 17, 18, 19, 20, 20, 21,
 	22, 22, 23, 24, 25, 26, 26, 27, 28, 29, 29, 30, 31, 32, 33, 33, 34, 35, 36, 37, 37, 38, 39, 40, 41, 42, 42, 43,

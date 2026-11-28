@@ -45,6 +45,10 @@ void ss_gs_fo_tone(SS_GSFirstOrder *f, bool high_pass, double frequency, double 
 		ss_gs_fo_lowpass(f, corner, (gain * 2 * round(64 * (1 - c))) / (128 - pole));
 }
 void ss_gs_fo_gain(SS_GSFirstOrder *f, double gain) { ss_gs_fo_set(f, gain, 0, 0); }
+void ss_gs_fo_damp(SS_GSFirstOrder *f, double frequency) {
+	const double k = 2 - cos((2 * M_PI * frequency) / SS_GS_HARDWARE_RATE);
+	ss_gs_fo_damp_pole(f, k - sqrt(k * k - 1));
+}
 void ss_gs_fo_damp_pole(SS_GSFirstOrder *f, double pole) {
 	const double scale = SS_GS_HARDWARE_RATE / f->sr;
 	const double gain = (1 - pole) / (1 + pole);

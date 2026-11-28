@@ -30,6 +30,9 @@ void ss_gs_fo_lowpass(SS_GSFirstOrder *f, double freq, double gain);
  * one-pole, whose rounded pole moves the corner off the requested one. */
 void ss_gs_fo_tone(SS_GSFirstOrder *f, bool high_pass, double frequency, double gain);
 void ss_gs_fo_gain(SS_GSFirstOrder *f, double gain);
+/* The delays' HF damp from its -3 dB corner: the hardware's one-pole at
+ * 32 kHz, inverse-bilinear so it stays exact at other rates. */
+void ss_gs_fo_damp(SS_GSFirstOrder *f, double frequency);
 void ss_gs_fo_damp_pole(SS_GSFirstOrder *f, double pole);
 /* H(s) = gain (s + scale) / (s + gain*scale), bilinear at the host rate. */
 void ss_gs_fo_analog(SS_GSFirstOrder *f, double gain, double scale, double product);

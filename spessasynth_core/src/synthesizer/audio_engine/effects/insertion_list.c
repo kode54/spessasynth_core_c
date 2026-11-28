@@ -34,6 +34,8 @@ static const SS_InsertionEntry INSERTION_EFFECT_LIST[] = {
 	{ 0x0141, ss_insertion_tremolo_chorus_create },
 	{ 0x0142, ss_insertion_stereo_chorus_create },
 	{ 0x0143, ss_insertion_space_d_create },
+	{ 0x0150, ss_insertion_stereo_delay_create },
+	{ 0x0151, ss_insertion_modulation_delay_create },
 	{ 0x1108, ss_insertion_ph_auto_wah_create }
 };
 
