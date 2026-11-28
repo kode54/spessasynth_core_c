@@ -416,8 +416,15 @@ void ss_channel_note_on_ex(SS_MIDIChannel *ch, int note, int vel, double time, b
 		ch->midi_controllers[SS_MIDCON_BRIGHTNESS] = backup_brightness;
 		ch->midi_controllers[SS_MIDCON_FILTER_RESONANCE] = backup_filter_resonance;
 
-		/* Initialize panning now that modulators have calculated it. */
-		voice->current_pan = (float)voice->modulated_generators[SS_GEN_PAN];
+		/* Initialize panning now that modulators have calculated it. The
+		 * override wins when set, else the modulated pan generator, clamped
+		 * to -500..500 (upstream: panOverride || modulatedGenerators[pan]). */
+		double init_pan = (pan_override != 0.0)
+		                      ? pan_override
+		                      : (double)voice->modulated_generators[SS_GEN_PAN];
+		if(init_pan < -500.0) init_pan = -500.0;
+		if(init_pan > 500.0) init_pan = 500.0;
+		voice->current_pan = init_pan;
 
 		/* Recalculate the envelopes */
 		ss_volume_envelope_recalculate(voice, &voice->volume_env, voice->modulated_generators, voice->target_key, voice->is_in_release, voice->release_start_time, time);
