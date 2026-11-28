@@ -35,8 +35,13 @@ SS_InsertionProcessor *ss_insertion_create(uint32_t type,
 
 	for(size_t i = 0; i < INSERTION_EFFECT_COUNT; i++) {
 		if(INSERTION_EFFECT_LIST[i].type == type) {
-			return INSERTION_EFFECT_LIST[i].create(type, sample_rate,
-			                                       max_buf_size);
+			SS_InsertionProcessor *p = INSERTION_EFFECT_LIST[i].create(type, sample_rate,
+			                                                           max_buf_size);
+			/* Upstream's sendEQSwitch default: on at construction, and its
+			 * reset() puts it back on; the per-effect reset()s here leave it
+			 * alone, so setting it once on create matches both. */
+			if(p) p->send_eq_switch = true;
+			return p;
 		}
 	}
 	return NULL;

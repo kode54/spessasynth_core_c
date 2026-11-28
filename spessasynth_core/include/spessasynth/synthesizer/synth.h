@@ -20,6 +20,7 @@
 #include "controller_matrix.h"
 #include "dsp/chorus.h"
 #include "dsp/delay.h"
+#include "dsp/gs_equalizer.h"
 #include "dsp/insertion.h"
 #include "dsp/reverb.h"
 #include "dsp/xg_effect.h"
@@ -374,6 +375,7 @@ typedef struct {
 	double delay_gain; /* 0..n, 1 == 100% delay */
 	bool delay_lock; /* prevent MIDI edits of the delay */
 	bool insertion_effect_lock; /* prevent MIDI edits of the insertion EFX */
+	bool equalizer_lock; /* prevent MIDI edits of the GS equalizer */
 	bool drum_lock; /* prevent MIDI edits of the drum parameters */
 	/* Upstream keeps a second lock here: drum_lock guards the per-key drum
 	 * parameters of a part, user_drum_lock guards the GS user kit bindings
@@ -476,6 +478,7 @@ typedef struct {
 	bool random_pan; /* random panning for every note */
 	int assign_mode; /* voice assignment mode (0=Single, 2=FullMulti) */
 	bool efx_assign; /* route voices through the insertion EFX */
+	bool eq_enabled; /* this part passes through the GS system equalizer */
 	uint8_t cc1; /* CC1 for the GS controller matrix (default 0x10) */
 	uint8_t cc2; /* CC2 for the GS controller matrix (default 0x11) */
 	uint8_t drum_map; /* GS drum map for SysEx tracking */
@@ -517,7 +520,8 @@ typedef enum {
 	SS_GLOBAL_SYS_FINE_TUNE,
 	SS_GLOBAL_SYS_INTERPOLATION_TYPE,
 	SS_GLOBAL_SYS_NRPN_PARAM_LOCK,
-	SS_GLOBAL_SYS_MONOPHONIC_RETRIGGER
+	SS_GLOBAL_SYS_MONOPHONIC_RETRIGGER,
+	SS_GLOBAL_SYS_EQUALIZER_LOCK
 } SS_GlobalSystemParameterType;
 
 typedef enum {
@@ -552,7 +556,8 @@ typedef enum {
 	SS_CHANNEL_MIDI_CC2,
 	SS_CHANNEL_MIDI_DRUM_MAP,
 	SS_CHANNEL_MIDI_VELOCITY_SENSE_DEPTH,
-	SS_CHANNEL_MIDI_VELOCITY_SENSE_OFFSET
+	SS_CHANNEL_MIDI_VELOCITY_SENSE_OFFSET,
+	SS_CHANNEL_MIDI_EQ_ENABLED
 } SS_ChannelMIDIParameterType;
 
 typedef struct SS_MIDIChannel {
@@ -829,6 +834,7 @@ typedef struct SS_Processor {
 	SS_Reverb *reverb;
 	SS_Chorus *chorus;
 	SS_Delay *delay;
+	SS_GSEqualizer *equalizer; /* GS system equalizer (owned) */
 	SS_InsertionProcessor *insertion; /* active insertion effect processor (owned) */
 
 	float reverb_buffer[SS_MAX_SOUND_CHUNK];
@@ -836,6 +842,8 @@ typedef struct SS_Processor {
 	float delay_buffer[SS_MAX_SOUND_CHUNK];
 	float insertion_left[SS_MAX_SOUND_CHUNK]; /* per-block insertion input accumulation buffer */
 	float insertion_right[SS_MAX_SOUND_CHUNK];
+	float equalizer_left[SS_MAX_SOUND_CHUNK]; /* per-block equalizer input accumulation buffer */
+	float equalizer_right[SS_MAX_SOUND_CHUNK];
 
 	/* XG effects: a separate stereo chain (reverb/chorus/variation + 4
 	 * insertion units), unlike the GS mono chain above. Owned, allocated at

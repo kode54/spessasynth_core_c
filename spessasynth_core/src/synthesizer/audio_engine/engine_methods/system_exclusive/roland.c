@@ -283,8 +283,35 @@ void ss_sysex_roland(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 						return;
 					}
 
+					/* Equalizer */
+					if(a2 == 0x02) {
+						/* Disable equalizer editing if locked */
+						if(proc->system_params.equalizer_lock) return;
+						if(!proc->equalizer) return;
+						switch(a3) {
+							default:
+								return;
+							case 0x00: /* Low frequency: 0 = 225 Hz, 1 = 425 Hz */
+								ss_gs_equalizer_set_low_frequency(proc->equalizer, data);
+								break;
+							case 0x01: /* Low gain, 64 is unity */
+								ss_gs_equalizer_set_low_gain(proc->equalizer, data);
+								break;
+							case 0x02: /* High frequency: 0 = 3000 Hz, 1 = 6000 Hz */
+								ss_gs_equalizer_set_high_frequency(proc->equalizer, data);
+								break;
+							case 0x03: /* High gain, 64 is unity */
+								ss_gs_equalizer_set_high_gain(proc->equalizer, data);
+								break;
+						}
+						return;
+					}
+
 					/* EFX Parameter */
 					if(a2 == 0x03) {
+						/* Locking the EFX blocks this whole group upstream, the
+						 * parameter writes, the type change and the sends. */
+						if(proc->system_params.insertion_effect_lock) return;
 						if(a3 >= 0x03 && a3 <= 0x16) {
 							if(proc->insertion) {
 								proc->insertion->set_parameter(proc->insertion, (int)a3, (int)data);
@@ -302,6 +329,11 @@ void ss_sysex_roland(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 									proc->insertion->send_level_to_delay = valueNormalized;
 								}
 							}
+							return;
+						} else if(a3 == 0x1f) {
+							/* EFX send EQ switch: 0 is off, anything else is on */
+							if(proc->insertion)
+								proc->insertion->send_eq_switch = data != 0;
 							return;
 						}
 
@@ -578,9 +610,17 @@ void ss_sysex_roland(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 								break;
 
 							case 0x00:
-							case 0x01:
 								/* Tone map number (cc32) */
 								ss_channel_controller(mch, SS_MIDCON_BANK_SELECT_LSB, data, t);
+								break;
+
+							case 0x01:
+								/* TONE MAP-0 NUMBER is known but not handled upstream */
+								break;
+
+							case 0x20:
+								/* Equalizer on/off for this part */
+								mch->midi_params.eq_enabled = data == 1;
 								break;
 
 							case 0x22: {

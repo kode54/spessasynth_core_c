@@ -32,6 +32,10 @@ typedef struct SS_InsertionProcessor {
 	double send_level_to_reverb;
 	double send_level_to_chorus;
 	double send_level_to_delay;
+	/* Upstream GSInsertionBlock.sendEQSwitch (default on): the processed output
+	 * goes into the system equalizer when set, straight to the stereo output
+	 * when clear. Written by GS SysEx EFX a3 == 0x1f. */
+	bool send_eq_switch;
 
 	/**
 	 * Process one block. Adds to output buffers.

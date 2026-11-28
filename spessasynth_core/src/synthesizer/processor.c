@@ -185,7 +185,8 @@ SS_Processor *ss_processor_create(uint32_t sample_rate,
 	proc->reverb = ss_reverb_create((double)sample_rate, SS_MAX_SOUND_CHUNK);
 	proc->chorus = ss_chorus_create((double)sample_rate, SS_MAX_SOUND_CHUNK);
 	proc->delay = ss_delay_create((double)sample_rate, SS_MAX_SOUND_CHUNK);
-	if(!proc->reverb || !proc->chorus || !proc->delay) {
+	proc->equalizer = ss_gs_equalizer_create(sample_rate);
+	if(!proc->reverb || !proc->chorus || !proc->delay || !proc->equalizer) {
 		ss_processor_free(proc);
 		return NULL;
 	}
@@ -247,6 +248,7 @@ void ss_processor_free(SS_Processor *proc) {
 	ss_reverb_free(proc->reverb);
 	ss_chorus_free(proc->chorus);
 	ss_delay_free(proc->delay);
+	ss_gs_equalizer_free(proc->equalizer);
 	ss_insertion_free(proc->insertion);
 
 	ss_xg_block_destroy(proc->xg_reverb);
@@ -491,6 +493,14 @@ static void ss_processor_render_internal(SS_Processor *proc,
 			ss_channel_render(ch, time_now,
 			                  proc->insertion_left, proc->insertion_right,
 			                  NULL, NULL, NULL,
+			                  sample_count);
+		} else if(proc->system_params.effects_enabled && ch->midi_params.eq_enabled) {
+			/* GS equalizer on for this part (the tone-map 0x20 switch): its
+			 * output goes into the equalizer input instead of the stereo
+			 * output; the sends still go out per voice as usual. */
+			ss_channel_render(ch, time_now,
+			                  proc->equalizer_left, proc->equalizer_right,
+			                  rvb, chr, dly,
 			                  sample_count);
 		} else {
 			ss_channel_render(ch, time_now,
@@ -740,14 +750,24 @@ void ss_processor_render(SS_Processor *proc,
 			memset(proc->insertion_left, 0, sizeof(float) * block_count);
 			memset(proc->insertion_right, 0, sizeof(float) * block_count);
 		}
+		if(proc->system_params.effects_enabled) {
+			memset(proc->equalizer_left, 0, sizeof(float) * block_count);
+			memset(proc->equalizer_right, 0, sizeof(float) * block_count);
+		}
 
 		ss_processor_render_internal(proc, out_left, out_right, reverb, chorus, delay, block_count);
 
 		/* Run insertion processor first: it feeds into the stereo out and effect buses */
 		if(proc->system_params.effects_enabled && proc->insertion_active && proc->insertion) {
+			/* Upstream's sendEQSwitch: with it on (the default) the EFX output
+			 * lands in the equalizer input, and the equalizer then puts it on
+			 * the stereo output a stage later. The out pointers are already
+			 * block-advanced here, so the start index is 0 either way. */
+			const bool to_equalizer = proc->insertion->send_eq_switch;
 			proc->insertion->process(proc->insertion,
 			                         proc->insertion_left, proc->insertion_right,
-			                         out_left, out_right,
+			                         to_equalizer ? proc->equalizer_left : out_left,
+			                         to_equalizer ? proc->equalizer_right : out_right,
 			                         reverb, chorus, delay,
 			                         0, block_count);
 		}
@@ -758,6 +778,12 @@ void ss_processor_render(SS_Processor *proc,
 		 * had been leaving chorus and reverb running and only silencing the
 		 * insertion processor. */
 		if(proc->system_params.effects_enabled) {
+			/* The GS system equalizer runs after the insertion effect and
+			 * before the system effects -- upstream note: "the system effects
+			 * do not pass through it". */
+			ss_gs_equalizer_process(proc->equalizer,
+			                        proc->equalizer_left, proc->equalizer_right,
+			                        out_left, out_right, 0, block_count);
 			ss_chorus_process(proc->chorus, chorus, out_left, out_right, reverb, delay, block_count);
 			if(proc->delay_active && proc->midi_params.system != SS_SYSTEM_XG) {
 				ss_delay_process(proc->delay, delay, out_left, out_right, reverb, block_count);
@@ -1086,6 +1112,12 @@ void ss_processor_system_reset_to(SS_Processor *proc, SS_MIDISystem system) {
 	// Delay1 default
 	if(!proc->system_params.delay_lock)
 		ss_delay_set_macro(proc->delay, 0);
+
+	/* The equalizer resets, and its four parameters go back to the
+	 * defaults, unless it is locked -- upstream gates this on
+	 * gsEqualizerLock, separately from the three macros above. */
+	if(!proc->system_params.equalizer_lock)
+		ss_gs_equalizer_reset(proc->equalizer);
 
 	/* Reset insertion: free old processor, create default Thru */
 	if(!proc->system_params.insertion_effect_lock) {

@@ -94,6 +94,7 @@ void ss_channel_reset_midi_parameters(SS_MIDIChannel *ch) {
 	ch->midi_params.random_pan = false;
 	ch->midi_params.assign_mode = 2;
 	ch->midi_params.efx_assign = false;
+	ch->midi_params.eq_enabled = true;
 	ch->midi_params.cc1 = 0x10;
 	ch->midi_params.cc2 = 0x11;
 	/* Upstream's resetMIDIParameter("drumMap"): part 10 carries the drum setup
@@ -188,6 +189,9 @@ void ss_channel_set_midi_parameter(SS_MIDIChannel *ch,
 		case SS_CHANNEL_MIDI_EFX_ASSIGN:
 			mp->efx_assign = value != 0.0;
 			break;
+		case SS_CHANNEL_MIDI_EQ_ENABLED:
+			mp->eq_enabled = value != 0.0;
+			break;
 		case SS_CHANNEL_MIDI_CC1:
 			mp->cc1 = (uint8_t)value;
 			break;
@@ -223,6 +227,7 @@ void ss_processor_init_parameters(SS_Processor *proc) {
 	sp->delay_gain = 1.0;
 	sp->delay_lock = false;
 	sp->insertion_effect_lock = false;
+	sp->equalizer_lock = false;
 	sp->drum_lock = false;
 	sp->user_drum_lock = false;
 	sp->xg_reverb_lock = false;
@@ -293,6 +298,9 @@ void ss_processor_set_system_parameter(SS_Processor *proc,
 			break;
 		case SS_GLOBAL_SYS_INSERTION_EFFECT_LOCK:
 			sp->insertion_effect_lock = value != 0.0;
+			break;
+		case SS_GLOBAL_SYS_EQUALIZER_LOCK:
+			sp->equalizer_lock = value != 0.0;
 			break;
 		case SS_GLOBAL_SYS_DRUM_LOCK:
 			sp->drum_lock = value != 0.0;

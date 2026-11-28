@@ -60,6 +60,7 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/engine_components/dsp_chain/modulation_envelope.c
     src/synthesizer/audio_engine/effects/delay_line.c
     src/synthesizer/audio_engine/effects/gs_dsp.c
+    src/synthesizer/audio_engine/effects/gs_equalizer.c
     src/synthesizer/audio_engine/effects/xg/xg_effect.c
     src/synthesizer/audio_engine/effects/xg/xg_dsp_program.c
     src/synthesizer/audio_engine/effects/xg/xg_reverb.c
