@@ -155,7 +155,7 @@ void ss_lowpass_filter_prewarm(uint32_t sample_rate) {
 
 void ss_lowpass_filter_apply(SS_LowpassFilter *f,
                              const int16_t *mod_gens,
-                             float *buffer, int count,
+                             float *buffer, double *accum, int count,
                              double fc_excursion, double smoothing,
                              double gain, double gain_inc) {
 	(void)smoothing; /* replaced by the step limit below */
@@ -191,7 +191,11 @@ void ss_lowpass_filter_apply(SS_LowpassFilter *f,
 		f->current_initial_fc = 13500.0;
 		/* Filter is open, apply gain */
 		for(int i = 0; i < count; i++) {
-			buffer[i] = (float)((double)buffer[i] * gain);
+			const double gated = (double)buffer[i] * gain;
+			if(accum)
+				accum[i] += gated;
+			else
+				buffer[i] = (float)gated;
 			gain += gain_inc;
 		}
 		return;
@@ -222,7 +226,11 @@ void ss_lowpass_filter_apply(SS_LowpassFilter *f,
 		/* Apply filter and THEN gain */
 		/* Per SF2 spec apply order, also see */
 		/* https://github.com/FluidSynth/fluidsynth/issues/1427 */
-		buffer[i] = (float)(filtered * gain);
+		const double gated = filtered * gain;
+		if(accum)
+			accum[i] += gated;
+		else
+			buffer[i] = (float)gated;
 		gain += gain_inc;
 	}
 

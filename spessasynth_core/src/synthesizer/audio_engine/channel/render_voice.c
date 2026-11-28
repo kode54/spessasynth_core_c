@@ -62,6 +62,98 @@ static double get_lfo_value(double phase, int waveform) {
 	return 1.0 - 4.0 * fabs(phase - 0.5);
 }
 
+/* The group a voice joins: the first one with the same pan and send levels, a
+ * fresh slot if there is room, or the processor's scratch group (which then
+ * holds this one voice and is mixed right away).  A claimed slot is always
+ * silent: mixing a group clears it. */
+static SS_VoiceSendGroup *ss_find_voice_group(SS_Processor *proc, int pan_index,
+                                              double reverb, double chorus,
+                                              double variation) {
+	for(int i = 0; i < proc->voice_group_count; i++) {
+		SS_VoiceSendGroup *g = &proc->voice_groups[i];
+		if(g->pan_index == pan_index && g->reverb == reverb &&
+		   g->chorus == chorus && g->variation == variation)
+			return g;
+	}
+	SS_VoiceSendGroup *g;
+	if(proc->voice_group_count < SS_MAX_VOICE_SEND_GROUPS) {
+		g = &proc->voice_groups[proc->voice_group_count++];
+	} else {
+		g = &proc->shared_voice_group;
+	}
+	g->pan_index = pan_index;
+	g->reverb = reverb;
+	g->chorus = chorus;
+	g->variation = variation;
+	return g;
+}
+
+/* Pans the group sum into the channel output and adds it to the effect sends,
+ * then silences it for the next voice that claims it. */
+static void ss_mix_voice_group(const SS_MIDIChannel *ch, SS_VoiceSendGroup *group,
+                               float *out_left, float *out_right,
+                               float *reverb, float *chorus, float *delay,
+                               int sample_count) {
+	const double pan_left = ss_panTableLeft[group->pan_index];
+	const double pan_right = ss_panTableRight[group->pan_index];
+	double *input = group->samples;
+	for(int i = 0; i < sample_count; i++) {
+		const double s = input[i];
+		out_left[i] = (float)(out_left[i] + pan_left * s);
+		out_right[i] = (float)(out_right[i] + pan_right * s);
+	}
+
+	if(ch->synth && ch->synth->midi_params.system == SS_SYSTEM_XG) {
+		SS_Processor *p = ch->synth;
+		if(group->reverb > 0) {
+			const double gl = pan_left * group->reverb;
+			const double gr = pan_right * group->reverb;
+			for(int i = 0; i < sample_count; i++) {
+				const double s = input[i];
+				p->xg_reverb_input_l[i] = (float)(p->xg_reverb_input_l[i] + s * gl);
+				p->xg_reverb_input_r[i] = (float)(p->xg_reverb_input_r[i] + s * gr);
+			}
+		}
+		if(group->chorus > 0) {
+			const double gl = pan_left * group->chorus;
+			const double gr = pan_right * group->chorus;
+			for(int i = 0; i < sample_count; i++) {
+				const double s = input[i];
+				p->xg_chorus_input_l[i] = (float)(p->xg_chorus_input_l[i] + s * gl);
+				p->xg_chorus_input_r[i] = (float)(p->xg_chorus_input_r[i] + s * gr);
+			}
+		}
+		if(group->variation > 0) {
+			const double gl = pan_left * group->variation;
+			const double gr = pan_right * group->variation;
+			for(int i = 0; i < sample_count; i++) {
+				const double s = input[i];
+				p->xg_variation_input_l[i] = (float)(p->xg_variation_input_l[i] + s * gl);
+				p->xg_variation_input_r[i] = (float)(p->xg_variation_input_r[i] + s * gr);
+			}
+		}
+	} else {
+		/* GS effects are mono: the group sum reaches the bus unpanned. */
+		if(reverb && group->reverb > 0) {
+			const double gain = group->reverb;
+			for(int i = 0; i < sample_count; i++)
+				reverb[i] = (float)(reverb[i] + gain * input[i]);
+		}
+		if(chorus && group->chorus > 0) {
+			const double gain = group->chorus;
+			for(int i = 0; i < sample_count; i++)
+				chorus[i] = (float)(chorus[i] + gain * input[i]);
+		}
+		if(delay && group->variation > 0) {
+			const double gain = group->variation;
+			for(int i = 0; i < sample_count; i++)
+				delay[i] = (float)(delay[i] + gain * input[i]);
+		}
+	}
+
+	memset(input, 0, sizeof(double) * (size_t)sample_count);
+}
+
 bool ss_voice_render(SS_Voice *v,
                      const SS_MIDIChannel *ch,
                      double time_now,
@@ -324,19 +416,12 @@ bool ss_voice_render(SS_Voice *v,
 		gain = v->volume_env.output_gain;
 		v->volume_env.starts_at_peak = false;
 	}
-	/* Calculate increase */
-	const double gain_inc = (v->volume_env.output_gain - gain) / (double)sample_count;
-
-	/* Low pass filter */
-	ss_lowpass_filter_apply(&v->filter, v->modulated_generators, buf, sample_count,
-	                        lowpass_excursion, filter_smoothing, gain, gain_inc);
-
 	/* Note, we do not use &&= as it short-circuits!
 	 * And we don't do = either as wavetable might've marked it as inactive (end of sample)
 	 */
 	v->is_active = v->is_active && env_active;
 
-	/* ── Panning and mix ─────────────────────────────────────────────── */
+	/* ── Pan, send levels, and the voice-send group ──────────────────── */
 	/* Generator pan in the -500..500 range. The channel pan controller (CC#10)
 	 * is already integrated into the generator by the default modulators;
 	 * ch->current_pan carries the global/channel system + global MIDI pan. */
@@ -360,91 +445,76 @@ bool ss_voice_render(SS_Voice *v,
 	double pan_combined = pan + ch->current_pan;
 	if(pan_combined < (double)MIN_PAN) pan_combined = (double)MIN_PAN;
 	if(pan_combined > (double)MAX_PAN) pan_combined = (double)MAX_PAN;
-	int pan_index = (int)(pan_combined - (double)MIN_PAN);
-	const float pan_left = ss_panTableLeft[pan_index];
-	const float pan_right = ss_panTableRight[pan_index];
-	const double gain_left = pan_left * output_gain;
-	const double gain_right = pan_right * output_gain;
+	const int pan_index = (int)(pan_combined - (double)MIN_PAN);
 
-	for(int i = 0; i < sample_count; i++) {
-		const double s = (double)buf[i];
-		out_left[i] += gain_left * s;
-		out_right[i] += gain_right * s;
-	}
-
-	/* Dry output is unconditional; the sends are not.  Upstream returns here
-	 * when effects are disabled, so a voice feeds nothing into the buses and
-	 * they stay silent for the block. */
-	if(ch->synth && !ch->synth->system_params.effects_enabled) {
-		if(owned_buf) free(buf);
-		return v->is_active;
-	}
-
-	if(ch && ch->synth && ch->synth->delay_active && delay) {
-		const int delaySend = (int)(ch->midi_controllers[SS_MIDCON_VARIATION_DEPTH] * v->delay_send);
-		if(delaySend > 0) {
-			const double delayGain =
-			output_gain *
-			ch->synth->system_params.delay_gain *
-			((double)(delaySend >> 7) / 127.0);
-			for(int i = 0; i < sample_count; i++) {
-				const double s = delayGain * buf[i];
-				delay[i] += s;
+	/* Send levels, keyed with the pan, so the whole group is sent at once.
+	 * They are relative to the group sum, which already carries output_gain.
+	 * Upstream takes no sends at all when effects are disabled, so the buses
+	 * stay silent for the block; the dry group is unaffected. */
+	double send_reverb = 0;
+	double send_chorus = 0;
+	double send_variation = 0;
+	/* XG effects are stereo, so their send carries the panned group sum and
+	 * goes into the processor's own XG inputs; a part assigned to an XG
+	 * insertion sends globally in the processor instead. */
+	const bool xg_stereo_sends = ch->synth &&
+		ch->synth->midi_params.system == SS_SYSTEM_XG &&
+		!ch->midi_params.xg_insertion_assigned;
+	if(!ch->synth || ch->synth->system_params.effects_enabled) {
+		if(xg_stereo_sends) {
+			/* Upstream sends the modulated generator (not the raw CC) times the
+			 * per-voice send gain. Chorus/variation sends are corrected when
+			 * those effects are ported. */
+			send_reverb = ch->synth->system_params.reverb_gain *
+				(v->modulated_generators[SS_GEN_REVERB_EFFECTS_SEND] / 1000.0) * v->reverb_send;
+			send_chorus = ch->synth->system_params.chorus_gain *
+				((ch->midi_controllers[SS_MIDCON_CHORUS_DEPTH] >> 7) / 127.0);
+			send_variation = (ch->midi_controllers[SS_MIDCON_VARIATION_DEPTH] >> 7) / 127.0;
+		} else {
+			if(reverb && reverb_amt > 0)
+				send_reverb = (reverb_amt / 1000.0) *
+				              (ch->synth ? ch->synth->system_params.reverb_gain : 1.0);
+			if(chorus && chorus_amt > 0)
+				send_chorus = (chorus_amt / 1000.0) *
+				              (ch->synth ? ch->synth->system_params.chorus_gain : 1.0);
+			if(ch->synth && ch->synth->delay_active && delay) {
+				const int delay_send = (int)(ch->midi_controllers[SS_MIDCON_VARIATION_DEPTH] * v->delay_send);
+				if(delay_send > 0)
+					send_variation = ((double)(delay_send >> 7) / 127.0) *
+					                 ch->synth->system_params.delay_gain;
 			}
 		}
 	}
 
-	if(reverb && reverb_amt > 0) {
-		const double reverb_gain = output_gain * (reverb_amt / 1000.0) *
-		                           (ch && ch->synth ? ch->synth->system_params.reverb_gain : 1.0);
-		for(int i = 0; i < sample_count; i++) {
-			const double s = (double)buf[i];
-			reverb[i] += s * reverb_gain;
-		}
+	/* Upstream sums the voices that share the pan and the send levels into one
+	 * mono buffer and mixes that sum, rather than panning every voice into the
+	 * output on its own. */
+	SS_VoiceSendGroup solo_group;
+	SS_VoiceSendGroup *group;
+	if(ch->synth) {
+		group = ss_find_voice_group(ch->synth, pan_index, send_reverb, send_chorus,
+		                            send_variation);
+	} else {
+		memset(&solo_group, 0, sizeof(solo_group));
+		solo_group.pan_index = pan_index;
+		solo_group.reverb = send_reverb;
+		solo_group.chorus = send_chorus;
+		solo_group.variation = send_variation;
+		group = &solo_group;
 	}
 
-	if(chorus && chorus_amt > 0) {
-		const double chorus_gain = output_gain * (chorus_amt / 1000.0) *
-		                           (ch && ch->synth ? ch->synth->system_params.chorus_gain : 1.0);
-		for(int i = 0; i < sample_count; i++) {
-			const double s = (double)buf[i];
-			chorus[i] += s * chorus_gain;
-		}
-	}
+	/* The output gain rides the ramp, so the group needs no scaling at mix time. */
+	gain *= output_gain;
+	const double gain_inc =
+		(v->volume_env.output_gain * output_gain - gain) / (double)sample_count;
+	ss_lowpass_filter_apply(&v->filter, v->modulated_generators, buf, group->samples,
+	                        sample_count, lowpass_excursion, filter_smoothing, gain,
+	                        gain_inc);
 
-	/* XG stereo sends: the XG effects are stereo, so the send carries the
-	 * panned voice output (unlike the GS mono buses above). Parts assigned to
-	 * an XG insertion route their sends globally in the processor instead. */
-	if(ch && ch->synth && ch->synth->midi_params.system == SS_SYSTEM_XG &&
-	   !ch->midi_params.xg_insertion_assigned) {
-		SS_Processor *p = ch->synth;
-		/* Upstream sends the modulated generator (not the raw CC) times the
-		 * per-voice send gain. Chorus/variation sends are corrected when
-		 * those effects are ported. */
-		const double rev_send = p->system_params.reverb_gain *
-			(v->modulated_generators[SS_GEN_REVERB_EFFECTS_SEND] / 1000.0) * v->reverb_send;
-		const double cho_send = p->system_params.chorus_gain *
-			((ch->midi_controllers[SS_MIDCON_CHORUS_DEPTH] >> 7) / 127.0);
-		const double var_send =
-			(ch->midi_controllers[SS_MIDCON_VARIATION_DEPTH] >> 7) / 127.0;
-		for(int i = 0; i < sample_count; i++) {
-			const double s = (double)buf[i];
-			const double sl = gain_left * s;
-			const double sr = gain_right * s;
-			if(rev_send > 0) {
-				p->xg_reverb_input_l[i] += (float)(sl * rev_send);
-				p->xg_reverb_input_r[i] += (float)(sr * rev_send);
-			}
-			if(cho_send > 0) {
-				p->xg_chorus_input_l[i] += (float)(sl * cho_send);
-				p->xg_chorus_input_r[i] += (float)(sr * cho_send);
-			}
-			if(var_send > 0) {
-				p->xg_variation_input_l[i] += (float)(sl * var_send);
-				p->xg_variation_input_r[i] += (float)(sr * var_send);
-			}
-		}
-	}
+	/* A voice that found no group of its own is mixed straight away. */
+	if(!ch->synth || group == &ch->synth->shared_voice_group)
+		ss_mix_voice_group(ch, group, out_left, out_right, reverb, chorus, delay,
+		                   sample_count);
 
 	if(owned_buf) free(buf);
 	return v->is_active;
@@ -484,6 +554,15 @@ void ss_channel_render(SS_MIDIChannel *ch,
 		                (int)sample_count, interp,
 		                vol_smoothing, filter_smoothing, pan_smoothing);
 	}
+	/* Every group this channel filled gets panned and sent once, here, rather
+	 * than once per voice. */
+	if(proc) {
+		for(int i = 0; i < proc->voice_group_count; i++)
+			ss_mix_voice_group(ch, &proc->voice_groups[i], out_left, out_right,
+			                   reverb, chorus, delay, (int)sample_count);
+		proc->voice_group_count = 0;
+	}
+
 	size_t voice_count = ch->voice_count;
 	ss_channel_remove_finished_voices(ch);
 	if(proc) proc->voice_count -= (proc->voice_count >= (int)ch->voice_count) ? (int)(voice_count - ch->voice_count) : 0;

@@ -97,9 +97,12 @@ typedef struct {
 } SS_LowpassFilter;
 
 void SPESSASYNTH_EXPORTS ss_lowpass_filter_init(SS_LowpassFilter *f, uint32_t sample_rate);
+/* Gates the samples in buffer by the ramping gain.  With accum non-NULL the
+ * gated audio is added to it instead of rewriting buffer, so a voice can be
+ * summed into a channel's mono voice-send group without a float32 round trip. */
 void SPESSASYNTH_EXPORTS ss_lowpass_filter_apply(SS_LowpassFilter *f,
                                                  const int16_t *modulated_generators,
-                                                 float *buffer, int count,
+                                                 float *buffer, double *accum, int count,
                                                  double fc_excursion, double smoothing,
                                                  double gain, double gain_inc);
 
@@ -712,6 +715,21 @@ typedef struct {
 
 #define SS_MAX_SOUND_CHUNK 128
 
+/* A mono sum of the voices of one channel that share the pan and the effect
+ * send levels (upstream's VoiceSendBuffer, since 4.4.0).  The voices of a
+ * group are panned and sent once per block as a single sum, instead of every
+ * voice being panned into the output on its own.
+ * The send levels are relative to the group, which already carries the voice
+ * output gain: mono bus level for GS, stereo send level for XG. */
+#define SS_MAX_VOICE_SEND_GROUPS 16
+typedef struct {
+	double samples[SS_MAX_SOUND_CHUNK];
+	int pan_index;
+	double reverb;
+	double chorus;
+	double variation;
+} SS_VoiceSendGroup;
+
 /* Registered bank group: one string ID → one SS_FilteredBanks (which
  * may internally contain many filtered banks, as produced by an sflist). */
 typedef struct SS_ProcessorBankGroup {
@@ -780,6 +798,14 @@ typedef struct SS_Processor {
 	bool xg_variation_insertion; /* variation connection: true insertion, false system */
 
 	float mix_buffer[SS_MAX_SOUND_CHUNK];
+
+	/* Voice-send groups for the channel that is rendering: reused per channel,
+	 * each one emptied when it is mixed, so they are all silent between
+	 * channels. shared_voice_group takes the voices that do not fit into the
+	 * group list and is mixed as soon as such a voice renders. */
+	SS_VoiceSendGroup voice_groups[SS_MAX_VOICE_SEND_GROUPS];
+	SS_VoiceSendGroup shared_voice_group;
+	int voice_group_count;
 
 	float interleave_left[SS_MAX_SOUND_CHUNK];
 	float interleave_right[SS_MAX_SOUND_CHUNK];
