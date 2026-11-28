@@ -356,6 +356,19 @@ bool ss_voice_render(SS_Voice *v,
 	if(tremolo != 0.0) voice_gain *= fmax(0.0, fmin(2.0, 1.0 + tremolo));
 	if(voice_gain < 0.0) voice_gain = 0.0;
 
+	/* The custom NRPN vibrato: a sine owned by the part, not the preset, so it
+	 * is read after the preset's own LFOs. A part that uses the GS controller
+	 * matrix drives vibrato with the modulation wheel instead, so the wheel
+	 * being non-zero suppresses this one. */
+	if(ch && ch->synth && ch->synth->system_params.custom_vibrato &&
+	   ch->midi_controllers[SS_MIDCON_MODULATION_WHEEL] == 0 &&
+	   ch->custom_vibrato.depth > 0) {
+		const double vib_start = v->start_time + ch->custom_vibrato.delay;
+		if(time_now >= vib_start)
+			cents += sin(2.0 * M_PI * ch->custom_vibrato.rate * (time_now - vib_start)) *
+			         ch->custom_vibrato.depth;
+	}
+
 	/* Mod envelope */
 	int mod_env_pitch = v->modulated_generators[SS_GEN_MOD_ENV_TO_PITCH];
 	int mod_env_filter = v->modulated_generators[SS_GEN_MOD_ENV_TO_FILTER_FC];
@@ -482,7 +495,8 @@ bool ss_voice_render(SS_Voice *v,
 			                   v->delay_send;
 			if(var > 0) {
 				send_variation = (var / 1000.0) *
-				                 (is_xg ? 1.0 : (ch->synth ? ch->synth->system_params.delay_gain : 1.0));
+				                 (is_xg ? (ch->synth ? ch->synth->system_params.xg_variation_gain : 1.0)
+				                        : (ch->synth ? ch->synth->system_params.delay_gain : 1.0));
 				/* A zone's own variation send arms the GS delay without CC94. */
 				if(!is_xg && ch->synth) ch->synth->delay_active = true;
 			}

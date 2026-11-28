@@ -390,8 +390,22 @@ typedef struct {
 	bool xg_variation_lock;
 	bool xg_insertion_lock;
 
+	/* Upstream's XG variation bus has its own gain, separate from the GS
+	 * delay_gain above: in XG mode a part's variation send is scaled by this,
+	 * in every other mode by delay_gain. */
+	double xg_variation_gain; /* 0..n, 1 == 100% variation */
+
 	bool black_midi_mode; /* force note killing instead of releasing */
 	int device_id; /* SysEx device ID, -1 accepts all */
+	/* Some synths (most notably Microsoft GS Wavetable Synth) treat the coarse
+	 * tune RPN as a semitone pitch change rather than a true key shift; when
+	 * this is set, the MIDI key shift layers move the pitch instead of the
+	 * keyboard mapping. */
+	bool pitch_based_key_shift;
+	/* The custom NRPN vibrato (rate/depth/delay) with its own oscillator, off
+	 * by default so songs that use those NRPNs as controller aliases render
+	 * unchanged. */
+	bool custom_vibrato;
 
 	/* Shared with channel: summed into the channel current_* aggregates. */
 	double gain; /* master gain, 1 == 100% */
@@ -521,7 +535,10 @@ typedef enum {
 	SS_GLOBAL_SYS_INTERPOLATION_TYPE,
 	SS_GLOBAL_SYS_NRPN_PARAM_LOCK,
 	SS_GLOBAL_SYS_MONOPHONIC_RETRIGGER,
-	SS_GLOBAL_SYS_EQUALIZER_LOCK
+	SS_GLOBAL_SYS_EQUALIZER_LOCK,
+	SS_GLOBAL_SYS_XG_VARIATION_GAIN,
+	SS_GLOBAL_SYS_PITCH_BASED_KEY_SHIFT,
+	SS_GLOBAL_SYS_CUSTOM_VIBRATO
 } SS_GlobalSystemParameterType;
 
 typedef enum {
@@ -560,6 +577,16 @@ typedef enum {
 	SS_CHANNEL_MIDI_EQ_ENABLED
 } SS_ChannelMIDIParameterType;
 
+/* The custom NRPN vibrato of a part (upstream CustomChannelVibrato): a sine on
+ * the voice pitch, owned by the channel rather than the preset, and only read
+ * when the custom_vibrato system parameter is set. The first of the three
+ * NRPN writes arms a default set, a system reset clears it. */
+typedef struct {
+	double rate; /* Hz */
+	double depth; /* cents */
+	double delay; /* seconds after the note starts */
+} SS_ChannelVibrato;
+
 typedef struct SS_MIDIChannel {
 	int16_t midi_controllers[SS_MIDI_CONTROLLER_COUNT];
 	bool locked_controllers[SS_MIDI_CONTROLLER_COUNT];
@@ -568,6 +595,8 @@ typedef struct SS_MIDIChannel {
 	bool last_parameter_is_registered;
 
 	SS_ControllerMatrix matrix;
+
+	SS_ChannelVibrato custom_vibrato;
 
 	int8_t channel_octave_tuning[128];
 	double channel_tuning_cents;

@@ -271,6 +271,10 @@ void ss_channel_reset_internal(SS_MIDIChannel *ch) {
 	memset(ch->channel_octave_tuning, 0, sizeof(ch->channel_octave_tuning));
 	ch->channel_tuning_cents = 0;
 
+	/* The custom NRPN vibrato belongs to the part rather than the preset, so
+	 * the reset that clears the part parameters clears it too. */
+	memset(&ch->custom_vibrato, 0, sizeof(ch->custom_vibrato));
+
 	/* Refresh the current_* aggregates from the parameter structs. */
 	ss_channel_update_internal_params(ch);
 

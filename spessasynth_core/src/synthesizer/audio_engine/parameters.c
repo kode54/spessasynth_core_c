@@ -44,12 +44,17 @@ void ss_channel_update_internal_params(SS_MIDIChannel *ch) {
 	const double gm_key = p ? p->midi_params.key_shift : 0.0;
 	const double gs_tune = p ? p->system_params.fine_tune : 0.0;
 	const double gm_tune = p ? p->midi_params.fine_tune : 0.0;
+	const bool pitch_based = p ? p->system_params.pitch_based_key_shift : false;
+	/* The two MIDI key-shift layers move as one: either both remap the
+	 * keyboard or both bend the pitch, never one of each. */
+	const double midi_key_shift = gm_key + cm->key_shift;
 
 	/* Tuning in cents — global layers are ignored for drum channels. */
 	/* A drum channel takes the channel *system* layer alone -- not the channel
 	 * MIDI layer with it, which the port had been adding. */
 	ch->current_tuning = drum ? cs->fine_tune
-	                          : (gs_tune + gm_tune + cs->fine_tune + cm->fine_tune);
+	                          : (gs_tune + gm_tune + cs->fine_tune + cm->fine_tune +
+	                             (pitch_based ? midi_key_shift * 100.0 : 0.0));
 
 	/* Panning — normalized [-1;1] layers scaled into the -500..500 range. */
 	ch->current_pan = (gs_pan + gm_pan + cs->pan) * 500.0f;
@@ -59,7 +64,8 @@ void ss_channel_update_internal_params(SS_MIDIChannel *ch) {
 	/* Truncated toward zero, as upstream's Math.trunc is -- floor would send a
 	 * fractional negative key shift a semitone further down. */
 	ch->current_key_shift = (int)(drum ? cs->key_shift
-	                                   : (gs_key + gm_key + cs->key_shift + cm->key_shift));
+	                                   : (gs_key + cs->key_shift +
+	                                      (pitch_based ? 0.0 : midi_key_shift)));
 
 	/* Output gain — multiplicative across every layer. */
 	/* The global MIDI layer is master volume, which is squared -- it
@@ -234,8 +240,11 @@ void ss_processor_init_parameters(SS_Processor *proc) {
 	sp->xg_chorus_lock = false;
 	sp->xg_variation_lock = false;
 	sp->xg_insertion_lock = false;
+	sp->xg_variation_gain = 1.0;
 	sp->black_midi_mode = false;
 	sp->device_id = -1;
+	sp->pitch_based_key_shift = false;
+	sp->custom_vibrato = false;
 	sp->gain = 1.0;
 	sp->pan = 0.0;
 	sp->key_shift = 0.0;
@@ -353,6 +362,24 @@ void ss_processor_set_system_parameter(SS_Processor *proc,
 			break;
 		case SS_GLOBAL_SYS_MONOPHONIC_RETRIGGER:
 			sp->monophonic_retrigger = value != 0.0;
+			break;
+		case SS_GLOBAL_SYS_XG_VARIATION_GAIN:
+			sp->xg_variation_gain = value;
+			break;
+		case SS_GLOBAL_SYS_PITCH_BASED_KEY_SHIFT: {
+			const bool prev = sp->pitch_based_key_shift;
+			sp->pitch_based_key_shift = value != 0.0;
+			/* Held notes would be released with the other interpretation of
+			 * their key shift, so upstream kills them on this change. */
+			if(prev != sp->pitch_based_key_shift) {
+				for(int i = 0; i < proc->channel_count; i++)
+					if(proc->midi_channels[i])
+						ss_channel_all_sound_off(proc->midi_channels[i]);
+			}
+			break;
+		}
+		case SS_GLOBAL_SYS_CUSTOM_VIBRATO:
+			sp->custom_vibrato = value != 0.0;
 			break;
 	}
 	proc_update_all_channels(proc);

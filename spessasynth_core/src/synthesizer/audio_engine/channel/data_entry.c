@@ -26,6 +26,17 @@ extern void ss_channel_set_modulation_depth(SS_MIDIChannel *ch, double cents);
 extern void ss_channel_set_pitch_wheel_range(SS_MIDIChannel *ch, int value);
 extern void ss_channel_nrpn_awe32(SS_MIDIChannel *ch, int param_lsb, int data_value, double time);
 
+/* Upstream's addDefaultVibrato: the first vibrato NRPN of a part arms a usable
+ * set, so a song that writes only, say, the rate still gets a vibrato. */
+static void channel_add_default_vibrato(SS_MIDIChannel *ch) {
+	if(ch->custom_vibrato.delay != 0.0 || ch->custom_vibrato.rate != 0.0 ||
+	   ch->custom_vibrato.depth != 0.0)
+		return;
+	ch->custom_vibrato.depth = 50;
+	ch->custom_vibrato.rate = 8;
+	ch->custom_vibrato.delay = 0.6;
+}
+
 void ss_channel_data_entry(SS_MIDIChannel *ch, double time) {
 	const uint16_t data_value = ch->midi_controllers[SS_MIDCON_DATA_ENTRY_MSB];
 
@@ -77,6 +88,23 @@ void ss_channel_data_entry(SS_MIDIChannel *ch, double time) {
 	const int param_coarse = ch->midi_controllers[SS_MIDCON_NRPN_MSB] >> 7;
 	const int param_fine = ch->midi_controllers[SS_MIDCON_NRPN_LSB] >> 7;
 	const int data_coarse = data_value >> 7;
+	/* nrpnParamLock, with the per-channel override winning over the global
+	 * flag; it gates the part-parameter NRPNs below. */
+	const bool parameter_lock = ch->system_params.nrpn_param_lock != SS_PARAM_UNSET
+	                            ? ch->system_params.nrpn_param_lock != 0
+	                            : (ch->synth ? ch->synth->system_params.nrpn_param_lock : false);
+	/* The custom vibrato only takes over when the system parameter asks for it
+	 * and the part is not driven by the GS controller matrix, which has its own
+	 * vibrato routing. */
+	const bool custom_vibrato = ch->synth && ch->synth->system_params.custom_vibrato &&
+	                            !ch->matrix.active;
+	/* The drum NRPNs from pitch through variation are dropped while the drum
+	 * parameters are locked.  The drum filter NRPNs (0x14, 0x15) sit below that
+	 * range and stay live, as they do upstream. */
+	if(ch->synth && ch->synth->system_params.drum_lock &&
+	   param_coarse >= SS_NRPN_GS_MSB_DRUM_PITCH_COARSE &&
+	   param_coarse <= SS_NRPN_GS_MSB_DRUM_DELAY_SEND)
+		return;
 	switch(param_coarse) {
 		default:
 			/* Unrecognized NRPN */
@@ -90,43 +118,74 @@ void ss_channel_data_entry(SS_MIDIChannel *ch, double time) {
 
 				/* Vibrato rate */
 				case SS_NRPN_GS_LSB_VIBRATO_RATE: {
-					ss_channel_controller(ch, SS_MIDCON_VIBRATO_RATE, data_coarse, time);
+					if(custom_vibrato) {
+						if(parameter_lock || data_coarse == 64)
+							return;
+						channel_add_default_vibrato(ch);
+						ch->custom_vibrato.rate = ((double)data_coarse / 64.0) * 8.0;
+					} else {
+						ss_channel_controller(ch, SS_MIDCON_VIBRATO_RATE, data_coarse, time);
+					}
 					break;
 				}
 
 				/* Vibrato depth */
 				case SS_NRPN_GS_LSB_VIBRATO_DEPTH: {
-					ss_channel_controller(ch, SS_MIDCON_VIBRATO_DEPTH, data_coarse, time);
+					if(custom_vibrato) {
+						if(parameter_lock || data_coarse == 64)
+							return;
+						channel_add_default_vibrato(ch);
+						ch->custom_vibrato.depth = (double)data_coarse / 2.0;
+					} else {
+						ss_channel_controller(ch, SS_MIDCON_VIBRATO_DEPTH, data_coarse, time);
+					}
 					break;
 				}
 
 				/* Vibrato delay */
 				case SS_NRPN_GS_LSB_VIBRATO_DELAY: {
-					ss_channel_controller(ch, SS_MIDCON_VIBRATO_DELAY, data_coarse, time);
+					if(custom_vibrato) {
+						if(parameter_lock || data_coarse == 64)
+							return;
+						channel_add_default_vibrato(ch);
+						ch->custom_vibrato.delay = ((double)data_coarse / 64.0) / 3.0;
+					} else {
+						ss_channel_controller(ch, SS_MIDCON_VIBRATO_DELAY, data_coarse, time);
+					}
 					break;
 				}
 
 				case SS_NRPN_GS_LSB_TVF_FILTER_CUTOFF: {
+					if(parameter_lock)
+						return;
 					ss_channel_controller(ch, SS_MIDCON_BRIGHTNESS, data_coarse, time);
 					break;
 				}
 
 				case SS_NRPN_GS_LSB_TVF_FILTER_RESONANCE: {
+					if(parameter_lock)
+						return;
 					ss_channel_controller(ch, SS_MIDCON_FILTER_RESONANCE, data_coarse, time);
 					break;
 				}
 
 				case SS_NRPN_GS_LSB_EG_ATTACK_TIME: {
+					if(parameter_lock)
+						return;
 					ss_channel_controller(ch, SS_MIDCON_ATTACK_TIME, data_coarse, time);
 					break;
 				}
 
 				case SS_NRPN_GS_LSB_EG_DECAY_TIME: {
+					if(parameter_lock)
+						return;
 					ss_channel_controller(ch, SS_MIDCON_DECAY_TIME, data_coarse, time);
 					break;
 				}
 
 				case SS_NRPN_GS_LSB_EG_RELEASE_TIME: {
+					if(parameter_lock)
+						return;
 					ss_channel_controller(ch, SS_MIDCON_RELEASE_TIME, data_coarse, time);
 					break;
 				}
