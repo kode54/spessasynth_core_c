@@ -43,6 +43,18 @@ static const SS_InsertionEntry INSERTION_EFFECT_LIST[] = {
 	{ 0x0157, ss_insertion_three_d_delay_create },
 	{ 0x0170, ss_insertion_three_d_auto_create },
 	{ 0x0171, ss_insertion_three_d_manual_create },
+	{ 0x0200, ss_insertion_overdrive_chorus_create },
+	{ 0x0201, ss_insertion_overdrive_flanger_create },
+	{ 0x0202, ss_insertion_overdrive_delay_create },
+	{ 0x0203, ss_insertion_distortion_chorus_create },
+	{ 0x0204, ss_insertion_distortion_flanger_create },
+	{ 0x0205, ss_insertion_distortion_delay_create },
+	{ 0x0206, ss_insertion_enhancer_chorus_create },
+	{ 0x0207, ss_insertion_enhancer_flanger_create },
+	{ 0x0208, ss_insertion_enhancer_delay_create },
+	{ 0x0209, ss_insertion_chorus_delay_create },
+	{ 0x020a, ss_insertion_flanger_delay_create },
+	{ 0x020b, ss_insertion_chorus_flanger_create },
 	{ 0x1108, ss_insertion_ph_auto_wah_create }
 };
 

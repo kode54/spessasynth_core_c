@@ -116,6 +116,21 @@ SS_InsertionProcessor *ss_insertion_three_d_delay_create(uint32_t type, uint32_t
 /* 3D Auto, 3D Manual (the positioner and the crosstalk canceller). */
 SS_InsertionProcessor *ss_insertion_three_d_auto_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 SS_InsertionProcessor *ss_insertion_three_d_manual_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+/* OD/DS -> Chorus, Flanger, Delay (the drive combinations). */
+SS_InsertionProcessor *ss_insertion_overdrive_chorus_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+SS_InsertionProcessor *ss_insertion_overdrive_flanger_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+SS_InsertionProcessor *ss_insertion_overdrive_delay_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+SS_InsertionProcessor *ss_insertion_distortion_chorus_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+SS_InsertionProcessor *ss_insertion_distortion_flanger_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+SS_InsertionProcessor *ss_insertion_distortion_delay_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+/* EH -> Chorus, Flanger, Delay (the enhancer combinations). */
+SS_InsertionProcessor *ss_insertion_enhancer_chorus_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+SS_InsertionProcessor *ss_insertion_enhancer_flanger_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+SS_InsertionProcessor *ss_insertion_enhancer_delay_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+/* Chorus/Flanger -> Delay and Chorus -> Flanger (the modulation series). */
+SS_InsertionProcessor *ss_insertion_chorus_delay_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+SS_InsertionProcessor *ss_insertion_flanger_delay_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+SS_InsertionProcessor *ss_insertion_chorus_flanger_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 
 /* ── Phaser and AutoWah internals ────────────────────────────────────────── */
 /* PhAutoWah runs a phaser and an auto-wah in parallel, embedding both by

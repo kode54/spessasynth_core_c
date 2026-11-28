@@ -138,6 +138,10 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/gs/dsp/effects/three_d_stage_effect.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/three_d_chorus.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/three_d_delay.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/combination_stage.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/drive_combination.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/enhancer_combination.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/modulation_series.c
     src/synthesizer/processor.c
     src/sequencer/sequencer.c
     src/sflist/sflist.c
