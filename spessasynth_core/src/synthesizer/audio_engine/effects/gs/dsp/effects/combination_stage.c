@@ -101,8 +101,9 @@ static void delay_clear(SS_CombStage *self) {
 	ss_gs_tap_delay_clear(&((SS_CombDelayStage *)self)->delay);
 }
 
-static SS_CombStage *create_modulation_stage(double sample_rate, bool flanger,
-	int skew, bool paired) {
+SS_CombStage *ss_comb_mod_stage_create(int kind, double sample_rate, int skew,
+	bool paired) {
+	const bool flanger = kind == SS_COMB_STAGE_FLANGER;
 	SS_CombModStage *s = (SS_CombModStage *)calloc(1, sizeof(*s));
 	if(!s) return NULL;
 	s->base.kind = flanger ? SS_COMB_STAGE_FLANGER : SS_COMB_STAGE_CHORUS;
@@ -160,8 +161,7 @@ SS_CombStage *ss_comb_stage_create(int kind, double sample_rate, int skew) {
 		return create_delay_stage(sample_rate, skew);
 	}
 	/* A skewed side of a modulation stage reads both sides of its pair. */
-	return create_modulation_stage(sample_rate, kind == SS_COMB_STAGE_FLANGER, skew,
-		skew > 0);
+	return ss_comb_mod_stage_create(kind, sample_rate, skew, skew > 0);
 }
 
 void ss_comb_stage_free(SS_CombStage *stage) {

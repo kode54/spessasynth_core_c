@@ -133,6 +133,12 @@ SS_InsertionProcessor *ss_insertion_flanger_delay_create(uint32_t type, uint32_t
 SS_InsertionProcessor *ss_insertion_chorus_flanger_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 /* Rotary (the horn and drum rotors). */
 SS_InsertionProcessor *ss_insertion_rotary_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+/* Chorus / Delay, Flanger / Delay, Chorus / Flanger (the parallel
+ * modulations). */
+SS_InsertionProcessor *ss_insertion_modulation_parallel_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+/* OD1/OD2, OD/Rotary, OD/Phaser, OD/AutoWah, PH/Rotary, PH/AutoWah (the
+ * parallel stager combinations). */
+SS_InsertionProcessor *ss_insertion_parallel_combination_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 
 /* ── Phaser and AutoWah internals ────────────────────────────────────────── */
 /* PhAutoWah runs a phaser and an auto-wah in parallel, embedding both by

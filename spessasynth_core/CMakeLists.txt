@@ -144,6 +144,9 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/gs/dsp/effects/enhancer_combination.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/modulation_series.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/rotary.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/parallel_stage.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/parallel_combination.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/modulation_parallel.c
     src/synthesizer/processor.c
     src/sequencer/sequencer.c
     src/sflist/sflist.c

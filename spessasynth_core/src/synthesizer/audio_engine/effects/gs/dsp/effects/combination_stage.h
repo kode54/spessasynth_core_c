@@ -9,6 +9,7 @@
 #ifndef SS_GS_EFFECTS_COMBINATION_STAGE_H
 #define SS_GS_EFFECTS_COMBINATION_STAGE_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /* A line fed by a mono mix of both sides: a quarter of each side (the mono
@@ -49,6 +50,14 @@ struct SS_CombStage {
  * (the drive combinations, whose dry signal is as late as the line's input).
  */
 SS_CombStage *ss_comb_stage_create(int kind, double sample_rate, int skew);
+/**
+ * A modulation stage (a chorus or a flanger) with its skew and whether each
+ * side mixes the two reads of a pair, so the caller can build the unskewed
+ * stage that mixes a single pair for both sides (the parallel chorus and
+ * flanger).
+ */
+SS_CombStage *ss_comb_mod_stage_create(int kind, double sample_rate, int skew,
+                                       bool paired);
 void ss_comb_stage_free(SS_CombStage *stage);
 
 #endif /* SS_GS_EFFECTS_COMBINATION_STAGE_H */
