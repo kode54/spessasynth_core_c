@@ -131,6 +131,8 @@ SS_InsertionProcessor *ss_insertion_enhancer_delay_create(uint32_t type, uint32_
 SS_InsertionProcessor *ss_insertion_chorus_delay_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 SS_InsertionProcessor *ss_insertion_flanger_delay_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 SS_InsertionProcessor *ss_insertion_chorus_flanger_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+/* Rotary (the horn and drum rotors). */
+SS_InsertionProcessor *ss_insertion_rotary_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 
 /* ── Phaser and AutoWah internals ────────────────────────────────────────── */
 /* PhAutoWah runs a phaser and an auto-wah in parallel, embedding both by

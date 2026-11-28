@@ -92,6 +92,7 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/gs/dsp/blocks/positioner_3d.c
     src/synthesizer/audio_engine/effects/gs/dsp/blocks/output_mode_3d.c
     src/synthesizer/audio_engine/effects/gs/dsp/blocks/crosstalk_3d.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/rotary.c
     src/synthesizer/audio_engine/effects/xg/xg_effect.c
     src/synthesizer/audio_engine/effects/xg/xg_dsp_program.c
     src/synthesizer/audio_engine/effects/xg/xg_reverb.c
@@ -142,6 +143,7 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/gs/dsp/effects/drive_combination.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/enhancer_combination.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/modulation_series.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/rotary.c
     src/synthesizer/processor.c
     src/sequencer/sequencer.c
     src/sflist/sflist.c

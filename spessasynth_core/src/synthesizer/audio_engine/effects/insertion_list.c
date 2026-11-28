@@ -55,6 +55,7 @@ static const SS_InsertionEntry INSERTION_EFFECT_LIST[] = {
 	{ 0x0209, ss_insertion_chorus_delay_create },
 	{ 0x020a, ss_insertion_flanger_delay_create },
 	{ 0x020b, ss_insertion_chorus_flanger_create },
+	{ 0x0122, ss_insertion_rotary_create },
 	{ 0x1108, ss_insertion_ph_auto_wah_create }
 };
 
