@@ -36,6 +36,9 @@ static const SS_InsertionEntry INSERTION_EFFECT_LIST[] = {
 	{ 0x0143, ss_insertion_space_d_create },
 	{ 0x0150, ss_insertion_stereo_delay_create },
 	{ 0x0151, ss_insertion_modulation_delay_create },
+	{ 0x0152, ss_insertion_triple_tap_delay_create },
+	{ 0x0153, ss_insertion_quad_tap_delay_create },
+	{ 0x0154, ss_insertion_time_control_delay_create },
 	{ 0x1108, ss_insertion_ph_auto_wah_create }
 };
 

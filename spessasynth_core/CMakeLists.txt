@@ -126,6 +126,8 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/gs/dsp/effects/space_d.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/stereo_delay.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/modulation_delay.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/tap_delay.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/time_control_delay.c
     src/synthesizer/processor.c
     src/sequencer/sequencer.c
     src/sflist/sflist.c

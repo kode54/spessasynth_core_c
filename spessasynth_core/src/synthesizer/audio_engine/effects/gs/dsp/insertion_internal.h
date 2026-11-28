@@ -106,6 +106,10 @@ SS_InsertionProcessor *ss_insertion_space_d_create(uint32_t type, uint32_t sampl
 /* Stereo Delay, Mod Delay (the damped-tap delay family). */
 SS_InsertionProcessor *ss_insertion_stereo_delay_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 SS_InsertionProcessor *ss_insertion_modulation_delay_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+/* Triple Tap, Quad Tap, Time Ctrl Delay (the tap-delay family). */
+SS_InsertionProcessor *ss_insertion_triple_tap_delay_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+SS_InsertionProcessor *ss_insertion_quad_tap_delay_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+SS_InsertionProcessor *ss_insertion_time_control_delay_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 
 /* ── Phaser and AutoWah internals ────────────────────────────────────────── */
 /* PhAutoWah runs a phaser and an auto-wah in parallel, embedding both by

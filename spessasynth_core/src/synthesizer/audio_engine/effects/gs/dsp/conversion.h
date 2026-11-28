@@ -26,12 +26,19 @@ double ss_efx_chorus_phase(int value);     /* 2 degrees per step, up to 180 */
  * 113, as a loop gain (98 % is 124/128). */
 double ss_efx_feedback_gain(int value);
 double ss_efx_resonance_gain(int value); /* RESONANCES[value] / 128 */
+/* The Dly1 and Dly2 columns: 200 to 1000 ms (the tap delays stop at 115, Time
+ * Ctrl Delay scales the read by 127/128). */
+double ss_efx_delay1(int value);
+double ss_efx_delay2(int value);
 /* The Dly3 column: 0 to 500 ms, whole 32 kHz samples rounded down, at least
  * one sample. */
 double ss_efx_delay3(int value);
 /* The HF column: the delays' HF damp corner in Hz, infinite for Bypass
  * (120-127). */
 double ss_efx_hf_damp(int value);
+/* Time Ctrl Delay's acceleration: the time constant of its delay's slew
+ * toward its target, 8.192 s (0) to 32 ms (127). */
+double ss_efx_slew_time(int value);
 
 /* One 32 kHz sample in ms, the shared stage's step between the left and the
  * right side. */

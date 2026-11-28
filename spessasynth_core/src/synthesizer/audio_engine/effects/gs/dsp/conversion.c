@@ -48,12 +48,30 @@ static double ss_efx_delay_time(int column, int value) {
 	const double samples = floor(ss_efx_conversion(value, column) * 32.0);
 	return (samples < 1.0 ? 1.0 : samples) / 32.0;
 }
+double ss_efx_delay1(int value) {
+	return ss_efx_delay_time(SS_EFX_COL_DLY1, value);
+}
+double ss_efx_delay2(int value) {
+	return ss_efx_delay_time(SS_EFX_COL_DLY2, value);
+}
 double ss_efx_delay3(int value) {
 	return ss_efx_delay_time(SS_EFX_COL_DLY3, value);
 }
 double ss_efx_hf_damp(int value) {
 	if(value >= 120) return INFINITY;
 	return ss_efx_conversion(value, SS_EFX_COL_HF);
+}
+
+/* The acceleration words: the slew step per 32 kHz sample over 2^18, in 16
+ * groups of 8 values.  The Accl column only displays these (it is not even
+ * monotonic in them). */
+static const int ACCELERATION_WORDS[16] = {
+	1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 16, 32, 64, 128, 255
+};
+double ss_efx_slew_time(int value) {
+	if(value < 0) value = 0;
+	if(value > 127) value = 127;
+	return 8.192 / (double)ACCELERATION_WORDS[value >> 3];
 }
 
 static const uint8_t RESONANCES[128] = {
