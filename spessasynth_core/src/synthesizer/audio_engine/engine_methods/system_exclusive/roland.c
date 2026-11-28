@@ -331,6 +331,25 @@ void ss_sysex_roland(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 								}
 							}
 							return;
+						} else if(a3 >= 0x1b && a3 <= 0x1e) {
+							/* EFX CONTROL SOURCE 1/2 and their depths.  The offsets
+							 * are not recomputed here: like Sound Canvas VA, a new
+							 * depth applies from the next matching controller on. */
+							switch(a3) {
+								case 0x1b:
+									proc->efx_control_source1 = data;
+									break;
+								case 0x1c:
+									proc->efx_control_depth1 = data;
+									break;
+								case 0x1d:
+									proc->efx_control_source2 = data;
+									break;
+								default:
+									proc->efx_control_depth2 = data;
+									break;
+							}
+							return;
 						} else if(a3 == 0x1f) {
 							/* EFX send EQ switch: 0 is off, anything else is on */
 							if(proc->insertion)
@@ -347,6 +366,10 @@ void ss_sysex_roland(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 							if(!proc->insertion)
 								proc->insertion = ss_insertion_create(0x0000, proc->sample_rate, SS_MAX_SOUND_CHUNK);
 							if(proc->insertion) {
+								/* The control offsets carry over to the new type, and
+								 * go in before its reset -- which settles a rotary's
+								 * rotors at the speed those offsets select. */
+								ss_processor_apply_efx_control(proc);
 								proc->insertion->reset(proc->insertion);
 								proc->insertion->send_level_to_reverb = (40.0f / 127.0f) * EFX_SENDS_GAIN_CORRECTION;
 								proc->insertion->send_level_to_chorus = 0.0f;

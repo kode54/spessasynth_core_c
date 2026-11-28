@@ -213,6 +213,8 @@ SS_Processor *ss_processor_create(uint32_t sample_rate,
 
 /* Defined with the message queue, below the dispatch entry points it calls. */
 static void drain_event_queue(SS_Processor *proc);
+/* Defined with the other GS EFX control-source helpers, further down. */
+static void ss_processor_efx_control(SS_Processor *proc, int ch, int source, int value);
 
 void ss_processor_free(SS_Processor *proc) {
 	if(!proc) return;
@@ -977,6 +979,7 @@ void ss_processor_control_change(SS_Processor *proc, int ch, int cc, int val, do
 	ch += proc->port_select_channel_offset;
 	if(ch < 0 || ch >= proc->channel_count) return;
 	ss_channel_controller(proc->midi_channels[ch], cc, val, proc->current_time);
+	ss_processor_efx_control(proc, ch, cc, val);
 	ss_processor_event_emit(proc, SS_EVENT_CONTROLLER_CHANGE, ch, cc, val);
 }
 
@@ -993,6 +996,10 @@ void ss_processor_pitch_wheel(SS_Processor *proc, int ch, int value, int midi_no
 	ch += proc->port_select_channel_offset;
 	if(ch < 0 || ch >= proc->channel_count) return;
 	ss_channel_pitch_wheel(proc->midi_channels[ch], value, midi_note, proc->current_time);
+	/* A per-note pitch wheel is not an EFX control source (upstream passes off
+	 * for it), so it never re-triggers the current control offsets. */
+	ss_processor_efx_control(proc, ch, midi_note == -1 ? SS_EFX_CONTROL_PITCH_BEND : SS_EFX_CONTROL_OFF,
+	                         value);
 	ss_processor_event_emit(proc, SS_EVENT_PITCH_WHEEL, ch, value, midi_note);
 }
 
@@ -1007,6 +1014,7 @@ void ss_processor_channel_pressure(SS_Processor *proc, int ch, int pressure, dou
 	ss_channel_compute_modulators_for(mch, proc->current_time, 0,
 	                                  SS_MODSRC_CHANNEL_PRESSURE);
 	ss_channel_recompute_matrix(mch);
+	ss_processor_efx_control(proc, ch, SS_EFX_CONTROL_CHANNEL_PRESSURE, pressure);
 }
 
 void ss_processor_poly_pressure(SS_Processor *proc, int ch, int note, int pressure, double t) {
@@ -1027,6 +1035,59 @@ void ss_processor_poly_pressure(SS_Processor *proc, int ch, int note, int pressu
 }
 
 /* ── System reset ────────────────────────────────────────────────────────── */
+
+/* ── GS EFX control sources ──────────────────────────────────────────────── */
+
+/* The defaults of GSInsertionBlock: both sources off, both depths 0%, no value
+ * held.  Called from the reset paths and from creation (a calloc would leave
+ * the depths at 0, which means -100% instead of no range). */
+void ss_processor_reset_efx_control(SS_Processor *proc) {
+	proc->efx_control_source1 = SS_EFX_CONTROL_OFF;
+	proc->efx_control_depth1 = SS_EFX_CONTROL_DEFAULT_DEPTH;
+	proc->efx_control_source2 = SS_EFX_CONTROL_OFF;
+	proc->efx_control_depth2 = SS_EFX_CONTROL_DEFAULT_DEPTH;
+	proc->efx_control_value1 = 0;
+	proc->efx_control_value2 = 0;
+}
+
+/* GSInsertionBlock.updateControl: the two current offsets go to the running
+ * type, which adds them to the parameters it is wired to.  Also how an EFX
+ * type change keeps its control state -- upstream calls this before the new
+ * type's reset, so a reset settles at the speed the offsets select. */
+void ss_processor_apply_efx_control(SS_Processor *proc) {
+	const SS_InsertionProcessor *ins = proc->insertion;
+	if(!ins || !ins->set_control) return;
+	ins->set_control((SS_InsertionProcessor *)ins,
+	                 ss_efx_control_offset(proc->efx_control_depth1, proc->efx_control_value1),
+	                 ss_efx_control_offset(proc->efx_control_depth2, proc->efx_control_value2));
+}
+
+/* MIDIChannel.efxControl: only channels routed through the insertion block feed
+ * its control sources, and only control changes 1-95, channel pressure and
+ * pitch bend are sources at all (GSInsertionBlock.setControllerValue).  The
+ * current depths apply from the next matching controller on. */
+static void ss_processor_efx_control(SS_Processor *proc, int ch, int source, int value) {
+	if(source == SS_EFX_CONTROL_OFF) return;
+	if((source < 1 || source > 95) &&
+	   source != SS_EFX_CONTROL_CHANNEL_PRESSURE &&
+	   source != SS_EFX_CONTROL_PITCH_BEND) return;
+	if(ch < 0 || ch >= proc->channel_count) return;
+	const SS_MIDIChannel *mch = proc->midi_channels[ch];
+	if(!mch || !mch->midi_params.efx_assign) return;
+
+	/* Pitch bend is centered, like the hardware's -64..63 range. */
+	const int signed_value = source == SS_EFX_CONTROL_PITCH_BEND ? ((value - 8192) >> 6) : value;
+	bool matched = false;
+	if(source == (int)proc->efx_control_source1) {
+		proc->efx_control_value1 = (int8_t)signed_value;
+		matched = true;
+	}
+	if(source == (int)proc->efx_control_source2) {
+		proc->efx_control_value2 = (int8_t)signed_value;
+		matched = true;
+	}
+	if(matched) ss_processor_apply_efx_control(proc);
+}
 
 void ss_processor_update_active_effects(SS_Processor *proc) {
 	if(!proc) return;
@@ -1128,6 +1189,7 @@ void ss_processor_system_reset_to(SS_Processor *proc, SS_MIDISystem system) {
 			proc->insertion->send_level_to_chorus = 0.0f;
 			proc->insertion->send_level_to_delay = 0.0f;
 		}
+		ss_processor_reset_efx_control(proc);
 		proc->insertion_active = false;
 	}
 

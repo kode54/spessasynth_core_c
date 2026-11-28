@@ -295,6 +295,13 @@ static void aw_set_param(SS_InsertionProcessor *self, int p, int v) {
 	aw_update(e);
 }
 
+static void aw_set_control(SS_InsertionProcessor *self, int offset1, int offset2) {
+	SS_GSAutoWahFX *e = (SS_GSAutoWahFX *)self;
+	e->control[0] = (int8_t)offset1;
+	e->control[1] = (int8_t)offset2;
+	aw_update(e);
+}
+
 static void aw_reset(SS_InsertionProcessor *self) {
 	SS_GSAutoWahFX *e = (SS_GSAutoWahFX *)self;
 	memcpy(e->parameters, AW_DEFAULTS, sizeof(AW_DEFAULTS));
@@ -317,6 +324,7 @@ SS_InsertionProcessor *ss_insertion_auto_wah_create(uint32_t type, uint32_t samp
 	e->base.type = type;
 	e->base.process = aw_process;
 	e->base.set_parameter = aw_set_param;
+	e->base.set_control = aw_set_control;
 	e->base.reset = aw_reset;
 	e->base.free = gaw_free;
 	e->sample_rate = (double)sample_rate;

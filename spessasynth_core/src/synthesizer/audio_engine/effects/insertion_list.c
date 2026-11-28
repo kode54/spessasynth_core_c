@@ -28,6 +28,15 @@ static const SS_InsertionEntry INSERTION_EFFECT_LIST[] = {
 static const size_t INSERTION_EFFECT_COUNT =
 sizeof(INSERTION_EFFECT_LIST) / sizeof(INSERTION_EFFECT_LIST[0]);
 
+int8_t ss_efx_control_offset(int depth, int value) {
+	const int amount = (depth == 0 ? 1 : depth) - 64;
+	/* Truncating division, then the wrap through a signed byte that SCCore.dll
+	 * does instead of clamping. */
+	int wrapped = ((amount * value) / 63) & 0xff;
+	if(wrapped > 127) wrapped -= 256;
+	return (int8_t)wrapped;
+}
+
 SS_InsertionProcessor *ss_insertion_create(uint32_t type,
                                            uint32_t sample_rate,
                                            uint32_t max_buf_size) {

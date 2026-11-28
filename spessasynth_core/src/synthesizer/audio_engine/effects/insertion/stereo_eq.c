@@ -112,6 +112,13 @@ static void seq_set_param(SS_InsertionProcessor *self, int p, int v) {
 	seq_update(e);
 }
 
+static void seq_set_control(SS_InsertionProcessor *self, int offset1, int offset2) {
+	SS_StereoEQFX *e = (SS_StereoEQFX *)self;
+	e->control[0] = (int8_t)offset1;
+	e->control[1] = (int8_t)offset2;
+	seq_update(e);
+}
+
 static void seq_reset(SS_InsertionProcessor *self) {
 	SS_StereoEQFX *e = (SS_StereoEQFX *)self;
 	memcpy(e->parameters, SEQ_DEFAULTS, sizeof(SEQ_DEFAULTS));
@@ -129,6 +136,7 @@ SS_InsertionProcessor *ss_insertion_stereo_eq_create(uint32_t type, uint32_t sam
 	e->base.type = type;
 	e->base.process = seq_process;
 	e->base.set_parameter = seq_set_param;
+	e->base.set_control = seq_set_control;
 	e->base.reset = seq_reset;
 	e->base.free = seq_free;
 	e->sample_rate = (double)sample_rate;

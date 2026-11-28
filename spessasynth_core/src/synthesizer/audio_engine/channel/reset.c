@@ -234,6 +234,7 @@ void ss_channel_reset_internal(SS_MIDIChannel *ch) {
 			proc->insertion->send_level_to_chorus = 0.0f;
 			proc->insertion->send_level_to_delay = 0.0f;
 		}
+		ss_processor_reset_efx_control(proc);
 		proc->insertion_active = false;
 		for(int i = 0; i < proc->channel_count; i++) {
 			if(proc->midi_channels[i])

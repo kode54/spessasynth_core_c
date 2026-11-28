@@ -95,6 +95,13 @@ static void tr_set_param(SS_InsertionProcessor *self, int p, int v) {
 	tr_update(e);
 }
 
+static void tr_set_control(SS_InsertionProcessor *self, int offset1, int offset2) {
+	SS_TremoloFX *e = (SS_TremoloFX *)self;
+	e->control[0] = (int8_t)offset1;
+	e->control[1] = (int8_t)offset2;
+	tr_update(e);
+}
+
 static void tr_reset(SS_InsertionProcessor *self) {
 	SS_TremoloFX *e = (SS_TremoloFX *)self;
 	memcpy(e->parameters, TR_DEFAULTS, sizeof(TR_DEFAULTS));
@@ -112,6 +119,7 @@ SS_InsertionProcessor *ss_insertion_tremolo_pan_create(uint32_t type, uint32_t s
 	e->base.type = type;
 	e->base.process = tr_process;
 	e->base.set_parameter = tr_set_param;
+	e->base.set_control = tr_set_control;
 	e->base.reset = tr_reset;
 	e->base.free = tr_free;
 	e->sample_rate = (double)sample_rate;

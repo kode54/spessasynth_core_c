@@ -50,6 +50,12 @@ typedef struct SS_InsertionProcessor {
 	/** Set an EFX parameter (param 0x03-0x16, value 0-127). */
 	void (*set_parameter)(struct SS_InsertionProcessor *self, int param, int value);
 
+	/** The signed offsets produced by EFX CONTROL SOURCE 1/2 (-128 to 127).
+	 * The sources, depths and controller values live on the processor; a type
+	 * only sees their sum, added to the parameters it controls. NULL for the
+	 * types without control sources. */
+	void (*set_control)(struct SS_InsertionProcessor *self, int offset1, int offset2);
+
 	/** Reset parameters to defaults (does not reset send levels). */
 	void (*reset)(struct SS_InsertionProcessor *self);
 
@@ -65,6 +71,21 @@ typedef struct SS_InsertionProcessor {
 SS_InsertionProcessor SPESSASYNTH_EXPORTS *ss_insertion_create(uint32_t type,
                                                                uint32_t sampleRate,
                                                                uint32_t maxBufferSize);
+
+/* The EFX control sources that are not control changes (GSInsertionControlSources). */
+#define SS_EFX_CONTROL_OFF 0
+#define SS_EFX_CONTROL_CHANNEL_PRESSURE 0x70
+#define SS_EFX_CONTROL_PITCH_BEND 0x71
+
+/* The default EFX control depth: 64, which is 0% (both 0 and 64 mean no range). */
+#define SS_EFX_CONTROL_DEFAULT_DEPTH 64
+
+/** The offset an EFX control source adds to its parameter (controlOffset in
+ * upstream's insertion block): (depth - 64) * value / 63 truncated into a
+ * signed byte, with depth 0 counting as 1.  The byte wraps instead of clamping,
+ * like SCCore.dll: pitch bend fully down at depth 0 or 1 gives +128, stored as
+ * -128. */
+int8_t SPESSASYNTH_EXPORTS ss_efx_control_offset(int depth, int value);
 
 /** Convenience wrapper to free a processor. */
 static inline void ss_insertion_free(SS_InsertionProcessor *p) {

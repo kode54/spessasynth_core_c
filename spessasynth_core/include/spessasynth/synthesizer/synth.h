@@ -865,6 +865,14 @@ typedef struct SS_Processor {
 	SS_Delay *delay;
 	SS_GSEqualizer *equalizer; /* GS system equalizer (owned) */
 	SS_InsertionProcessor *insertion; /* active insertion effect processor (owned) */
+	/* EFX CONTROL SOURCE 1/2 and their depths (GS SysEx a3 0x1b-0x1e), plus the
+	 * last signed value each source held.  Upstream keeps these on the insertion
+	 * block, not the type, so an EFX type change keeps them and re-applies their
+	 * offsets to the new type; a depth change only takes effect on the next
+	 * matching controller. */
+	uint8_t efx_control_source1, efx_control_depth1;
+	uint8_t efx_control_source2, efx_control_depth2;
+	int8_t efx_control_value1, efx_control_value2;
 
 	float reverb_buffer[SS_MAX_SOUND_CHUNK];
 	float chorus_buffer[SS_MAX_SOUND_CHUNK];
@@ -1082,6 +1090,12 @@ void SPESSASYNTH_EXPORTS ss_processor_sysex(SS_Processor *proc, const uint8_t *d
  *  channel assignments.  Call after changing a delay send or an EFX
  *  assignment; the reset does it too. */
 void SPESSASYNTH_EXPORTS ss_processor_update_active_effects(SS_Processor *proc);
+
+/* GS EFX control sources (upstream's GSInsertionBlock state).  Their defaults
+ * go back with the insertion block; the offsets they produce go to whichever
+ * type is running, which an EFX type change has to re-apply. */
+void SPESSASYNTH_EXPORTS ss_processor_reset_efx_control(SS_Processor *proc);
+void SPESSASYNTH_EXPORTS ss_processor_apply_efx_control(SS_Processor *proc);
 
 /**
  * Resets every channel under the given MIDI system, which is applied before

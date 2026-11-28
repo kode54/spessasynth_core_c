@@ -250,6 +250,13 @@ static void ph_set_param(SS_InsertionProcessor *self, int p, int v) {
 	ph_update(e);
 }
 
+static void ph_set_control(SS_InsertionProcessor *self, int offset1, int offset2) {
+	SS_GSPhaserFX *e = (SS_GSPhaserFX *)self;
+	e->control[0] = (int8_t)offset1;
+	e->control[1] = (int8_t)offset2;
+	ph_update(e);
+}
+
 static void ph_reset(SS_InsertionProcessor *self) {
 	SS_GSPhaserFX *e = (SS_GSPhaserFX *)self;
 	memcpy(e->parameters, PH_DEFAULTS, sizeof(PH_DEFAULTS));
@@ -271,6 +278,7 @@ SS_InsertionProcessor *ss_insertion_phaser_create(uint32_t type, uint32_t sample
 	e->base.type = type;
 	e->base.process = ph_process;
 	e->base.set_parameter = ph_set_param;
+	e->base.set_control = ph_set_control;
 	e->base.reset = ph_reset;
 	e->base.free = ph_free;
 	e->sample_rate = (double)sample_rate;
