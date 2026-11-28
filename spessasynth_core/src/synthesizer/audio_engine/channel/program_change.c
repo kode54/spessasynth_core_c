@@ -47,7 +47,6 @@ void ss_channel_program_change(SS_MIDIChannel *ch, int program) {
 	/* Look up preset in the soundbank(s) via processor */
 	struct SS_Processor *proc = ch->synth;
 	if(!proc) return;
-	ch->user_drum_set = -1; /* cleared unless a user drum kit is selected below */
 	SS_BasicPreset *p = ss_processor_resolve_preset(proc, ch->channel_number,
 	                                                ch->program, ch->bank_msb, ch->bank_lsb,
 	                                                ch->patch_is_gm_gs_drum);
@@ -59,24 +58,17 @@ void ss_channel_program_change(SS_MIDIChannel *ch, int program) {
 		if(ch->synth && ch->synth->options.preload_instruments) ss_preset_precache(p);
 	}
 
-	/* GS user drum set: commit the stored key bindings into the channel drum
-	 * params. SCVA plays nothing until this commit is sent, even if the kit
-	 * was selected before the edits.
-	 * Upstream reads this off the *resolved* preset because getPreset swaps in
-	 * a UserDrumSet pseudo-preset when a GS drum request has no bank kit at the
-	 * exact bank:program (all GS parts but the SC-55 map, bank LSB 1).  The C
-	 * port keeps user kits outside the bank manager -- see ch->user_drum_set --
-	 * so apply that substitution here and test the request instead. */
-	const bool bank_has_kit = p && p->is_gm_gs_drum && p->program == ch->program;
-	const bool user_drum_request = ch->program == SS_GS_USER_DRUM_1 ||
-	                               ch->program == SS_GS_USER_DRUM_2;
-	if(!ss_midi_system_is_xg_family(system) && ch->patch_is_gm_gs_drum &&
-	   ch->bank_lsb != 1 && !bank_has_kit && user_drum_request &&
-	   !proc->system_params.drum_lock) {
-		ch->user_drum_set = (ch->program == SS_GS_USER_DRUM_2) ? 1 : 0;
-		if(!ch->preset)
-			ch->preset = ss_processor_resolve_preset(proc, ch->channel_number, 0, 0, 0, true);
-		const SS_UserDrumSet *uds = &proc->user_drum_sets[ch->user_drum_set];
+	/* Commit changes made to user drums.  SCVA plays nothing until this commit
+	 * is sent, even if the kit was selected before then.  Upstream gates this on
+	 * the resolved preset, because getPreset substitutes a UserDrumSet for a GS
+	 * drum request that no bank answers at that program; the substitution lives
+	 * in the resolution path here, so the test is which preset the part ended up
+	 * with.  A bank kit at the same program hides the user kit, and upstream only
+	 * warns in that case.  The commit is guarded by userDrumLock, not drumLock:
+	 * locking a part's drum parameters does not lock the kit bindings. */
+	const int user_kit = ss_preset_user_drum_set(proc, ch->preset);
+	if(user_kit >= 0 && !proc->system_params.user_drum_lock) {
+		const SS_UserDrumSet *uds = &proc->user_drum_sets[user_kit];
 		for(int i = 0; i < 128; i++) {
 			const SS_UserDrumKey *b = &uds->keys[i];
 			SS_DrumParameters *dp = &ch->drum_params[i];

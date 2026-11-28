@@ -224,6 +224,7 @@ void ss_processor_init_parameters(SS_Processor *proc) {
 	sp->delay_lock = false;
 	sp->insertion_effect_lock = false;
 	sp->drum_lock = false;
+	sp->user_drum_lock = false;
 	sp->black_midi_mode = false;
 	sp->device_id = -1;
 	sp->gain = 1.0;
@@ -291,6 +292,9 @@ void ss_processor_set_system_parameter(SS_Processor *proc,
 			break;
 		case SS_GLOBAL_SYS_DRUM_LOCK:
 			sp->drum_lock = value != 0.0;
+			break;
+		case SS_GLOBAL_SYS_USER_DRUM_LOCK:
+			sp->user_drum_lock = value != 0.0;
 			break;
 		case SS_GLOBAL_SYS_BLACK_MIDI_MODE:
 			sp->black_midi_mode = value != 0.0;

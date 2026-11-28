@@ -295,26 +295,29 @@ void ss_channel_note_on_ex(SS_MIDIChannel *ch, int note, int vel, double time, b
 
 	SS_Processor *proc = ch->synth;
 
-	/* GS user drum set: each key binds to a source kit/key. Resolve that
-	 * preset and play its source note, like upstream UserDrumSet. */
+	/* A user kit key sounds the preset its binding points at, at the bound key,
+	 * like upstream's UserDrumSet.getVoiceParameters.  A missing binding, or one
+	 * that points back at a user kit, falls back to the standard kit; a fallback
+	 * that is itself a user kit leaves the key silent.  The kit preset has no
+	 * zones, so nothing sounds unless the binding resolves. */
 	SS_BasicPreset *note_preset = ch->preset;
-	if(ch->user_drum_set >= 0 && proc) {
-		const SS_UserDrumKey *b = &proc->user_drum_sets[ch->user_drum_set].keys[note];
+	const int user_kit = ss_preset_user_drum_set(proc, note_preset);
+	if(user_kit >= 0) {
+		const SS_UserDrumKey *b = &proc->user_drum_sets[user_kit].keys[note];
 		SS_BasicPreset *src = ss_processor_resolve_preset(proc, ch->channel_number,
 		                                                  b->program, 0, b->source_drum_set, true);
-		/* Protect from a missing kit (or binding to self): fall back to the
-		 * standard drum kit. */
-		if(!src)
+		if(!src || ss_preset_user_drum_set(proc, src) >= 0) {
 			src = ss_processor_resolve_preset(proc, ch->channel_number, 0, 0, 0, true);
-		if(src) {
-			note_preset = src;
-			sound_bank_note = b->source_note;
+			if(ss_preset_user_drum_set(proc, src) >= 0) src = NULL;
 		}
+		note_preset = src;
+		if(src) sound_bank_note = b->source_note;
 	}
 
 	/* Get synthesis data for this (note, velocity) */
 	SS_SynthesisData *synth_data = NULL;
-	size_t sd_count = ss_preset_get_synthesis_data(note_preset, sound_bank_note, real_vel, &synth_data);
+	size_t sd_count = note_preset ? ss_preset_get_synthesis_data(note_preset, sound_bank_note, real_vel, &synth_data)
+	                              : 0;
 
 	/* Voices appended below belong to this note-on; the cap enforcement
 	 * must never steal them back. */

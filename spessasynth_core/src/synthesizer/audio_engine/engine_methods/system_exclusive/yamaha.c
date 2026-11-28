@@ -216,16 +216,15 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 				ss_channel_set_midi_parameter(mch, SS_CHANNEL_MIDI_ASSIGN_MODE,
 				                              (double)data);
 				break;
-			case 0x07: { /* Part mode (0=melodic, else=drum) */
+			case 0x07: /* Part mode (0=melodic, else=drum) */
 				/* Upstream routes both the XG PART MODE and the GS USE FOR
 				 * RHYTHM PART messages through one setPartMode, which picks
-				 * the bank (XG/GM2) or the drum request flag (GS/GM) itself. */
+				 * the bank (XG/GM2) or the drum request flag (GS/GM) itself.
+				 * Neither emits a host event: upstream's setPartMode and
+				 * setDrumFlag call no callEvent, so the part change is silent
+				 * to the host until the next programChange. */
 				ss_channel_set_part_mode(mch, (int)data);
-				if(!ss_midi_system_is_xg_family(proc->midi_params.system))
-					ss_processor_event_emit(proc, SS_EVENT_DRUM_CHANGE, channel_idx,
-					                        (int)mch->drum_channel, 0);
 				break;
-			}
 			case 0x08: /* Note shift (key shift) — ignore on drum channels */
 				ss_channel_set_midi_parameter(mch, SS_CHANNEL_MIDI_KEY_SHIFT, (double)((int)data - 64));
 				break;

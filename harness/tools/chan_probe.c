@@ -103,7 +103,8 @@ int main(int argc, char *argv[]) {
 				prev_playing[c][k] = ch->playing_notes[k];
 			}
 			Snapshot cur = { ch->program, ch->bank_msb, ch->bank_lsb,
-				             ch->drum_channel, ch->preset, ch->user_drum_set,
+				             ch->drum_channel, ch->preset,
+				             ss_preset_user_drum_set(proc, ch->preset),
 				             ch->drum_params[36].gain, ch->drum_params[36].pan, true };
 			Snapshot *old = &snap[c];
 			if(old->valid && old->program == cur.program && old->bank_msb == cur.bank_msb &&

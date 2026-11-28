@@ -222,7 +222,6 @@ void ss_channel_reset_internal(SS_MIDIChannel *ch) {
 	ch->last_mono_note = -1;
 	ch->last_mono_velocity = 0;
 
-	ch->user_drum_set = -1;
 	ss_channel_reset_drum_params(ch);
 	ss_channel_reset_parameters_to_defaults(ch);
 

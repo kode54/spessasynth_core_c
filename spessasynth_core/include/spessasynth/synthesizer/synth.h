@@ -375,6 +375,11 @@ typedef struct {
 	bool delay_lock; /* prevent MIDI edits of the delay */
 	bool insertion_effect_lock; /* prevent MIDI edits of the insertion EFX */
 	bool drum_lock; /* prevent MIDI edits of the drum parameters */
+	/* Upstream keeps a second lock here: drum_lock guards the per-key drum
+	 * parameters of a part, user_drum_lock guards the GS user kit bindings
+	 * (SysEx 0x21), the commit that copies them into a part, and the reset of
+	 * the kits themselves. */
+	bool user_drum_lock;
 
 	bool black_midi_mode; /* force note killing instead of releasing */
 	int device_id; /* SysEx device ID, -1 accepts all */
@@ -492,6 +497,7 @@ typedef enum {
 	SS_GLOBAL_SYS_DELAY_LOCK,
 	SS_GLOBAL_SYS_INSERTION_EFFECT_LOCK,
 	SS_GLOBAL_SYS_DRUM_LOCK,
+	SS_GLOBAL_SYS_USER_DRUM_LOCK,
 	SS_GLOBAL_SYS_BLACK_MIDI_MODE,
 	SS_GLOBAL_SYS_DEVICE_ID,
 	SS_GLOBAL_SYS_GAIN,
@@ -588,7 +594,6 @@ typedef struct SS_MIDIChannel {
 	SS_BasicPreset *preset; /* non-owning */
 
 	SS_DrumParameters drum_params[128]; /* per-key drum parameters */
-	int user_drum_set; /* -1 = none, else 0/1 = GS user drum set index */
 
 	bool per_note_pitch; /* true when MIDI 2.0 per-note pitch wheel is active */
 	int16_t pitch_wheels[128]; /* per-note pitch wheel values (0..16383, 8192 = center) */
@@ -735,10 +740,9 @@ typedef enum {
 	SS_EVENT_PITCH_WHEEL = 2,
 	SS_EVENT_CONTROLLER_CHANGE = 3,
 	SS_EVENT_PROGRAM_CHANGE = 4,
-	SS_EVENT_DRUM_CHANGE = 5,
-	SS_EVENT_PRESET_LIST_CHANGE = 6,
-	SS_EVENT_STOP_ALL = 7,
-	SS_EVENT_SYSEX = 8
+	SS_EVENT_PRESET_LIST_CHANGE = 5,
+	SS_EVENT_STOP_ALL = 6,
+	SS_EVENT_SYSEX = 7
 } SS_SynthEventType;
 
 typedef struct {
@@ -864,6 +868,14 @@ typedef struct SS_Processor {
 	SS_GlobalMIDIParameter midi_params;
 	SS_TuningEntry **tunings; /* [128][128] MTS tuning grid, or NULL */
 	SS_UserDrumSet user_drum_sets[SS_USER_DRUM_SET_COUNT]; /* GS user drum kits */
+	/* The kits are presets in their own right, like upstream's UserDrumSet:
+	 * resolution hands one to a part when a GS drum request at program 64/65
+	 * is not answered by a drum preset at that same program.  They carry no
+	 * zones -- the sound behind each key comes from its binding, resolved at
+	 * note-on.  Upstream additionally lists the kits in its preset list when no
+	 * bank kit occupies their MIDI address; the C port has no preset-list API,
+	 * so that half has nothing to report. */
+	SS_BasicPreset user_drum_presets[SS_USER_DRUM_SET_COUNT];
 	double pan_left, pan_right;
 	double volume_envelope_smoothing_factor;
 	double filter_smoothing_factor;
@@ -894,6 +906,21 @@ typedef struct SS_Processor {
 	 * since upstream's generator runs unbroken for the life of the engine. */
 	uint32_t random_state;
 } SS_Processor;
+
+/**
+ * Upstream's `preset instanceof UserDrumSet`.  The kits are processor-owned,
+ * so membership in that array is the identity test: it says the part plays the
+ * kit's per-key bindings rather than a preset's own zones.  Returns the kit
+ * index, or -1 for any other preset.
+ */
+static inline int ss_preset_user_drum_set(const SS_Processor *proc,
+                                          const SS_BasicPreset *preset) {
+	if(!proc || !preset) return -1;
+	if(preset < proc->user_drum_presets ||
+	   preset >= proc->user_drum_presets + SS_USER_DRUM_SET_COUNT)
+		return -1;
+	return (int)(preset - proc->user_drum_presets);
+}
 
 /**
  * The processor is not really thread safe. Either the event functions, or the render

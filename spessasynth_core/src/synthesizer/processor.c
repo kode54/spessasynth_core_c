@@ -71,6 +71,30 @@ static size_t proc_collect_fbanks(SS_Processor *proc, SS_FilteredBank ***out_fba
 	return total;
 }
 
+/* Upstream's SoundBankManager.getPreset.  Beyond the bank lookup, a GS/GM drum
+ * request gets a user drum kit preset when the stack does not answer it with a
+ * drum preset at that same program: the kits exist in every map but the SC-55
+ * one (bank LSB 1), drum parts ignore bank MSB, and XG never sees them.  A bank
+ * kit at the same program hides them. */
+static SS_BasicPreset *proc_select_preset(SS_Processor *proc,
+                                          SS_FilteredBank **arr, size_t total,
+                                          int target_channel,
+                                          uint8_t program,
+                                          uint16_t bank_msb, uint16_t bank_lsb,
+                                          bool is_drum) {
+	SS_BasicPreset *p = ss_filtered_banks_find_preset(arr, total, target_channel,
+	                                                  program, bank_msb, bank_lsb,
+	                                                  (int)proc->midi_params.system,
+	                                                  is_drum);
+	if(total == 0 || ss_midi_system_is_xg_family(proc->midi_params.system) ||
+	   !is_drum || bank_lsb == 1 ||
+	   (p && p->is_gm_gs_drum && p->program == program))
+		return p;
+	if(program == SS_GS_USER_DRUM_1) return &proc->user_drum_presets[0];
+	if(program == SS_GS_USER_DRUM_2) return &proc->user_drum_presets[1];
+	return p;
+}
+
 SS_BasicPreset *ss_processor_resolve_preset(SS_Processor *proc,
                                             int target_channel,
                                             uint8_t program,
@@ -79,10 +103,8 @@ SS_BasicPreset *ss_processor_resolve_preset(SS_Processor *proc,
                                             bool is_drum) {
 	SS_FilteredBank **arr = NULL;
 	size_t total = proc_collect_fbanks(proc, &arr);
-	SS_BasicPreset *p = ss_filtered_banks_find_preset(arr, total, target_channel,
-	                                                  program, bank_msb, bank_lsb,
-	                                                  (int)proc->midi_params.system,
-	                                                  is_drum);
+	SS_BasicPreset *p = proc_select_preset(proc, arr, total, target_channel,
+	                                       program, bank_msb, bank_lsb, is_drum);
 	free(arr);
 	return p;
 }
@@ -94,11 +116,10 @@ static void proc_refresh_presets(SS_Processor *proc) {
 	for(int i = 0; i < proc->channel_count; i++) {
 		SS_MIDIChannel *ch = proc->midi_channels[i];
 		if(!ch) continue;
-		SS_BasicPreset *p = ss_filtered_banks_find_preset(
-		arr, total, ch->channel_number,
-		ch->program, ch->bank_msb, ch->bank_lsb,
-		(int)proc->midi_params.system,
-		ch->patch_is_gm_gs_drum);
+		SS_BasicPreset *p = proc_select_preset(proc, arr, total, ch->channel_number,
+		                                       ch->program, ch->bank_msb,
+		                                       ch->bank_lsb,
+		                                       ch->patch_is_gm_gs_drum);
 		if(p) ch->preset = p;
 	}
 	free(arr);
@@ -126,8 +147,18 @@ SS_Processor *ss_processor_create(uint32_t sample_rate,
 	/* System and MIDI parameter defaults */
 	ss_processor_init_parameters(proc);
 
-	for(int i = 0; i < SS_USER_DRUM_SET_COUNT; i++)
+	for(int i = 0; i < SS_USER_DRUM_SET_COUNT; i++) {
 		ss_user_drum_set_reset(&proc->user_drum_sets[i]);
+		/* The kits are zoneless presets, as upstream's UserDrumSet is: a GS/GM
+		 * drum request at 64/65 that no bank answers at that same program
+		 * resolves to one of these, and note-on sounds each key's binding. */
+		SS_BasicPreset *p = &proc->user_drum_presets[i];
+		snprintf(p->name, sizeof(p->name), "User Drum Set %d", i + 1);
+		p->program = (uint8_t)(SS_GS_USER_DRUM_1 + i);
+		p->bank_msb = 0;
+		p->bank_lsb = 0;
+		p->is_gm_gs_drum = true;
+	}
 
 	/* MIDI volume */
 	ss_processor_set_midi_volume(proc, 1.0);
@@ -1080,6 +1111,13 @@ void ss_processor_system_reset_to(SS_Processor *proc, SS_MIDISystem system) {
 	for(int i = 0; i < SS_XG_INSERTION_COUNT; i++)
 		if(proc->xg_insertion[i]) ss_xg_block_reset(proc->xg_insertion[i]);
 	proc->xg_variation_insertion = true;
+
+	/* Reset GS user drums -- before the channels, so a channel reset that
+	 * re-resolves into a user kit sees the default bindings. */
+	if(!proc->system_params.user_drum_lock) {
+		for(int i = 0; i < SS_USER_DRUM_SET_COUNT; i++)
+			ss_user_drum_set_reset(&proc->user_drum_sets[i]);
+	}
 
 	for(int i = 0; i < proc->channel_count; i++) {
 		SS_MIDIChannel *ch = proc->midi_channels[i];

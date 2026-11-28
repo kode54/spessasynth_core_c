@@ -63,7 +63,9 @@ void ss_sysex_roland(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 
 				/* User drum set parameter (address 21 dd kk). */
 				if(a1 == 0x21) {
-					if(proc->system_params.drum_lock) return;
+					/* userDrumLock, not drumLock: locking a part's drum parameters
+					 * does not lock the kit bindings themselves. */
+					if(proc->system_params.user_drum_lock) return;
 					const int drum_set = a2 >> 4;
 					const int midi_note = a3;
 					const int command = a2 & 0x0f;
