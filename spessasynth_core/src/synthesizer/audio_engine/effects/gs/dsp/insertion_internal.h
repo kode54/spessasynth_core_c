@@ -110,6 +110,12 @@ SS_InsertionProcessor *ss_insertion_modulation_delay_create(uint32_t type, uint3
 SS_InsertionProcessor *ss_insertion_triple_tap_delay_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 SS_InsertionProcessor *ss_insertion_quad_tap_delay_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 SS_InsertionProcessor *ss_insertion_time_control_delay_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+/* 3D Chorus, 3D Delay (the mono stage at left and right 90 degrees). */
+SS_InsertionProcessor *ss_insertion_three_d_chorus_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+SS_InsertionProcessor *ss_insertion_three_d_delay_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+/* 3D Auto, 3D Manual (the positioner and the crosstalk canceller). */
+SS_InsertionProcessor *ss_insertion_three_d_auto_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+SS_InsertionProcessor *ss_insertion_three_d_manual_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 
 /* ── Phaser and AutoWah internals ────────────────────────────────────────── */
 /* PhAutoWah runs a phaser and an auto-wah in parallel, embedding both by

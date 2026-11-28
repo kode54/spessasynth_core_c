@@ -57,6 +57,9 @@ double ss_efx_delay2(int value) {
 double ss_efx_delay3(int value) {
 	return ss_efx_delay_time(SS_EFX_COL_DLY3, value);
 }
+double ss_efx_azimuth(int value) {
+        return ss_efx_conversion(value, SS_EFX_COL_AZIM);
+}
 double ss_efx_hf_damp(int value) {
 	if(value >= 120) return INFINITY;
 	return ss_efx_conversion(value, SS_EFX_COL_HF);

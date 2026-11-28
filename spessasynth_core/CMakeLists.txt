@@ -88,6 +88,10 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/gs/dsp/blocks/modulated_delay.c
     src/synthesizer/audio_engine/effects/gs/dsp/blocks/delay.c
     src/synthesizer/audio_engine/effects/gs/dsp/blocks/stereo_output.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/hrtf_pair.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/positioner_3d.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/output_mode_3d.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/crosstalk_3d.c
     src/synthesizer/audio_engine/effects/xg/xg_effect.c
     src/synthesizer/audio_engine/effects/xg/xg_dsp_program.c
     src/synthesizer/audio_engine/effects/xg/xg_reverb.c
@@ -128,6 +132,12 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/gs/dsp/effects/modulation_delay.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/tap_delay.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/time_control_delay.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/three_d.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/three_d_auto.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/three_d_manual.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/three_d_stage_effect.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/three_d_chorus.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/three_d_delay.c
     src/synthesizer/processor.c
     src/sequencer/sequencer.c
     src/sflist/sflist.c

@@ -36,6 +36,8 @@ double ss_efx_delay3(int value);
 /* The HF column: the delays' HF damp corner in Hz, infinite for Bypass
  * (120-127). */
 double ss_efx_hf_damp(int value);
+/* The Azim column: the 3D azimuth, L180 (-180) to R168 in 12 degree steps. */
+double ss_efx_azimuth(int value);
 /* Time Ctrl Delay's acceleration: the time constant of its delay's slew
  * toward its target, 8.192 s (0) to 32 ms (127). */
 double ss_efx_slew_time(int value);
