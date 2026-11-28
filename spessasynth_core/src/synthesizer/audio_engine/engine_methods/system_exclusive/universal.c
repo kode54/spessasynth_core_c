@@ -30,10 +30,14 @@ void ss_processor_set_midi_volume(SS_Processor *proc, double volume);
  */
 void ss_sysex_universal(SS_Processor *proc, const uint8_t *syx, size_t len, double t, int channel_offset) {
 	if(len < 4) return;
+	/* syx[0] is the status byte: 0x7F realtime, 0x7E non-realtime.  A group
+	 * only accepts one of the two: a non-realtime 0x04 is MIDI time code, and
+	 * a realtime 0x09 or bulk tuning dump has no meaning. */
+	const int is_realtime = syx[0] == 0x7f;
 	/* syx[1] = device ID (0x7f = all), syx[2] = sub-ID1 */
 	switch(syx[2]) {
-		case 0x04: /* Device Control */
-			if(len < 6) break;
+		case 0x04: /* Device Control (realtime only) */
+			if(!is_realtime || len < 6) break;
 			switch(syx[3]) {
 				default:
 					/* Unrecognized General MIDI real-time message */
@@ -164,8 +168,8 @@ void ss_sysex_universal(SS_Processor *proc, const uint8_t *syx, size_t len, doub
 			break;
 		}
 
-		case 0x09: /* GM system */
-			if(len < 4) break;
+		case 0x09: /* GM system (non-realtime only) */
+			if(is_realtime || len < 4) break;
 			/* Upstream resets with the requested system as its argument, so the
 			 * channel resets adopt that mode's drum map; an unrecognised ID
 			 * leaves the synthesizer untouched. */
@@ -190,8 +194,13 @@ void ss_sysex_universal(SS_Processor *proc, const uint8_t *syx, size_t len, doub
 			if(len < 4) break;
 			size_t idx = 4;
 			switch(syx[3]) {
-				case 0x01: { /* Bulk Tuning Dump */
-					if(len < 384 + 4 + 16) break;
+				case 0x01: { /* Bulk Tuning Dump (non-realtime only) */
+					/* Realtime 01 is a tuning-request, which there is nothing
+					 * to answer here. */
+					if(is_realtime) break;
+					/* Four header bytes, a program, a 16-byte name, and three
+					 * bytes for each of the 128 notes. */
+					if(len < 4 + 1 + 16 + 384) break;
 					int program = (int)syx[idx++];
 					/* skip 16-byte name */
 					idx += 16;
@@ -221,12 +230,14 @@ void ss_sysex_universal(SS_Processor *proc, const uint8_t *syx, size_t len, doub
 							int fraction = (b2 << 7) | b3;
 							proc->tunings[program][n].midi_note = (int)b1;
 							proc->tunings[program][n].cent_tuning =
-							(double)fraction * 0.0061;
+							(double)fraction * (100.0 / 16384.0);
 						}
 					}
 					break;
 				}
-				case 0x02: { /* Single Note Tuning Change */
+				case 0x02: { /* Single Note Tuning Change (realtime only) */
+					/* Non-realtime 02 is a bulk dump request, not a change. */
+					if(!is_realtime) break;
 					if(len < 4 + 6) break;
 					int program = (int)syx[idx++];
 					int num_notes = (int)syx[idx++];
@@ -253,7 +264,7 @@ void ss_sysex_universal(SS_Processor *proc, const uint8_t *syx, size_t len, doub
 						int fraction = (b2 << 7) | b3;
 						proc->tunings[program][key].midi_note = (int)b1;
 						proc->tunings[program][key].cent_tuning =
-						(double)fraction * 0.0061;
+						(double)fraction * (100.0 / 16384.0);
 					}
 					break;
 				}

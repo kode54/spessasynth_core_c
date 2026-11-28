@@ -69,6 +69,9 @@ const int16_t ss_default_controller_values[128] = {
 	[SS_MIDCON_GENERAL_PURPOSE_CONTROLLER_6] = 64 << 7,
 	[SS_MIDCON_GENERAL_PURPOSE_CONTROLLER_8] = 64 << 7,
 
+	/* GM2, GS and XG all start with a reverb send of 40. */
+	[SS_MIDCON_REVERB_DEPTH] = 40 << 7,
+
 	/* Upstream: DEFAULT_RPN is 0x7f, DEFAULT_NRPN is 0.  The two are not
 	 * the same value — a null RPN selection is 127/127, a null NRPN
 	 * selection is 0/0. */
@@ -89,16 +92,22 @@ static const double custom_reset_array[SS_CUSTOM_CTRL_COUNT] = {
  * Reset controllers according to RP-15 Recommended Practice.
  */
 extern void ss_channel_compute_modulators(SS_MIDIChannel *ch, double time);
+extern void ss_channel_compute_modulators_for(SS_MIDIChannel *ch, double time,
+                                              int source_uses_cc, int source_index);
 
 const uint8_t ss_rp15_reset_cc_nums[SS_RP15_RESET_CC_COUNT] = {
 	SS_MIDCON_MODULATION_WHEEL,
+	SS_MIDCON_MODULATION_WHEEL_LSB,
 	SS_MIDCON_EXPRESSION,
+	SS_MIDCON_EXPRESSION_LSB,
 	SS_MIDCON_SUSTAIN_PEDAL,
 	SS_MIDCON_PORTAMENTO_ON_OFF,
 	SS_MIDCON_SOSTENUTO_PEDAL,
 	SS_MIDCON_SOFT_PEDAL,
 	SS_MIDCON_RPN_MSB,
-	SS_MIDCON_RPN_LSB
+	SS_MIDCON_RPN_LSB,
+	SS_MIDCON_NRPN_MSB,
+	SS_MIDCON_NRPN_LSB
 };
 
 void ss_channel_reset_rp15(SS_MIDIChannel *ch, double time) {
@@ -113,10 +122,16 @@ void ss_channel_reset_rp15(SS_MIDIChannel *ch, double time) {
 	for(size_t i = 0; i < SS_RP15_RESET_CC_COUNT; i++) {
 		const uint8_t reset_cc = ss_rp15_reset_cc_nums[i];
 		const int16_t reset_value = ss_default_controller_values[reset_cc];
-		if(reset_value != ch->midi_controllers[reset_cc]) {
+		if(reset_value != ch->midi_controllers[reset_cc] &&
+		   !ch->locked_controllers[reset_cc]) {
 			ss_channel_controller(ch, reset_cc, reset_value >> 7, time);
 		}
 	}
+
+	/* RP-15 also drops polyphonic pressure for every key; CC 33 and 43 above
+	 * are independent LSB controllers, so they reset on their own rows. */
+	memset(ch->poly_pressures, 0, sizeof(ch->poly_pressures));
+	ss_channel_compute_modulators_for(ch, time, 0, SS_MODSRC_POLY_PRESSURE);
 }
 
 static inline float drum_params_reverb(int note) {
@@ -181,7 +196,19 @@ static void reset_portamento(SS_MIDIChannel *ch) {
 void ss_channel_reset_internal(SS_MIDIChannel *ch) {
 	/* Reset MIDI controllers */
 	for(int cc = 0; cc < 128; cc++) {
+		/* A locked controller belongs to the host: the reset restores rather
+		 * than overwrites it.  Upstream re-emits its value to the host here;
+		 * C's channel layer emits no events, so the value simply stays. */
+		if(ch->locked_controllers[cc]) continue;
 		const int16_t reset_value = ss_default_controller_values[cc];
+		/* The channel mode messages (CC 120 to 127) are written, never
+		 * replayed: running them would release the sounding notes (CC 120/123)
+		 * or flip mono/poly (CC 126/127) in the middle of a reset.  The modes
+		 * themselves are reset with the MIDI parameters below. */
+		if(cc >= SS_MIDCON_ALL_SOUND_OFF && cc <= SS_MIDCON_POLY_MODE_ON) {
+			ch->midi_controllers[cc] = reset_value;
+			continue;
+		}
 		if(ch->midi_controllers[cc] != reset_value &&
 		   cc != SS_MIDCON_PORTAMENTO_CONTROL &&
 		   cc != SS_MIDCON_DATA_ENTRY_MSB &&
@@ -192,6 +219,10 @@ void ss_channel_reset_internal(SS_MIDIChannel *ch) {
 			ss_channel_controller(ch, cc, reset_value >> 7, 0);
 		}
 	}
+
+	/* Poly pressure is per-key state, not a controller: it is not in the loop
+	 * above, and a stale value keeps modulating after a reset. */
+	memset(ch->poly_pressures, 0, sizeof(ch->poly_pressures));
 
 	/* Reset insertion: free old processor, create default Thru */
 	if(ch->synth) {
@@ -214,6 +245,9 @@ void ss_channel_reset_internal(SS_MIDIChannel *ch) {
 	ss_channel_pitch_wheel(ch, 8192, -1, 0);
 
 	reset_portamento(ch);
+	/* A pending CC 84 glide must not survive the reset.  Unlike the control
+	 * note above, this is not host-owned, so it clears even under a lock. */
+	ch->portamento_force = false;
 
 	/* Note state: nothing is held, nothing is sounding, id pairing cleared. */
 	memset(ch->playing_notes, 0, sizeof(ch->playing_notes));

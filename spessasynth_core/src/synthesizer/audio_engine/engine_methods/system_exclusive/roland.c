@@ -28,6 +28,7 @@ extern void ss_channel_set_custom_controller(SS_MIDIChannel *ch, SS_CustomContro
 extern void ss_channel_set_tuning(SS_MIDIChannel *ch, double cents);
 extern void ss_processor_set_midi_volume(SS_Processor *proc, double volume);
 extern void ss_channel_set_pitch_wheel_range(SS_MIDIChannel *ch, int value);
+extern void ss_channel_set_modulation_depth(SS_MIDIChannel *ch, double cents);
 
 /*
  * Handles a Roland GS system exclusive
@@ -570,16 +571,23 @@ void ss_sysex_roland(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 							   destination == SS_MTX_DST_LFO1_PITCH) {
 								/* LFO1 pitch depth from the mod wheel is a strange way
 								 * of setting the modulation depth. Testcase: J-Cycle.mid */
-								const float cents = ((float)data / 127.0f) * 600.0f;
-								mch->custom_controllers[SS_CUSTOM_CTRL_MODULATION_MULTIPLIER] = cents / 50.0f;
+								/* The data is in 5 cent steps: 6.4 = 128 / 20 converts it to the 1/128-semitone
+								 * unit RPN 5 uses, then / 1.28 to cents. */
+								const int mod_range = (int)(6.4 * (double)data + 0.5);
+								ss_channel_set_modulation_depth(mch, (double)mod_range / 1.28);
 								return;
 							}
 							if(source == SS_MTX_SRC_PITCH_WHEEL &&
 							   destination == SS_MTX_DST_PITCH) {
 								/* Pitch wheel pitch control sets the pitch wheel range.
-								 * Testcase: th07_03.mid (issue #154) */
-								const int centeredValue = (int)data - 64;
-								ss_channel_set_pitch_wheel_range(mch, centeredValue * 128);
+								 * Testcase: th07_03.mid (issue #154)
+								 * A control below the centre gives no bend at all: SC-55
+								 * does it, SC-88Pro doesn't, and reverse pitch bend isn't
+								 * worth emulating, so the range clamps to 0..24. */
+								int range = (int)data - 64;
+								if(range < 0) range = 0;
+								if(range > 24) range = 24;
+								ss_channel_set_pitch_wheel_range(mch, range * 128);
 								return;
 							}
 
