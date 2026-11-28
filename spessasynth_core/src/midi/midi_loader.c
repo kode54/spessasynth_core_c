@@ -423,6 +423,13 @@ static void scan_loops(SS_MIDIFile *m) {
 	m->loop.start = (loop_start != LOOP_UNSET) ? loop_start : 0;
 	m->loop.end = (loop_end != LOOP_UNSET) ? loop_end : 0;
 	m->loop.type = loop_type;
+
+	/* A loop-end marker is often a few ticks past the final note.  If the
+	 * song ends before that marker is reached, the sequencer never sees an
+	 * event at loop.end and the loop jump can't fire, so count the marker as
+	 * a voice event (upstream's "loop fix"; testcase: CINCO.MID). */
+	if(m->loop.end > m->last_voice_event_tick)
+		m->last_voice_event_tick = m->loop.end;
 }
 
 static void scan_loops_form2(SS_MIDIFile *m) {
