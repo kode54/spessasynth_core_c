@@ -62,7 +62,7 @@ static SS_InsertionProcessor *cf_create(uint32_t type, uint32_t sample_rate,
 	(void)max_buf_size;
 	SS_StereoChorusFlangerFX *e = (SS_StereoChorusFlangerFX *)calloc(1, sizeof(*e));
 	if(!e) return NULL;
-	if(!ss_efx_stereo_mod_delay_init(&e->base, type, sample_rate, defaults, cf_update)) {
+	if(!ss_efx_stereo_mod_delay_init(&e->base, type, sample_rate, defaults, cf_update, 1)) {
 		free(e);
 		return NULL;
 	}

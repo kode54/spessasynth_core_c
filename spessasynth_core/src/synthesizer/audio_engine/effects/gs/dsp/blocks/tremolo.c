@@ -10,7 +10,7 @@
 
 #define TREMOLO_SMOOTHER_HZ 50.0
 
-static double tremolo_rest(double depth) {
+double ss_efx_tremolo_rest(double depth) {
 	return floor((127.0 - round(128.0 * depth)) / 2.0) / 64.0;
 }
 static double parabolic_sine(double phase) {
@@ -33,7 +33,7 @@ void ss_efx_tremolo_set_wave(SS_EFXTremolo *t, int wave) { t->wave = wave; }
 void ss_efx_tremolo_set_rate(SS_EFXTremolo *t, double hz) { ss_gs_lfo_set_rate(&t->lfo, hz); }
 void ss_efx_tremolo_set_depth(SS_EFXTremolo *t, double depth) {
 	t->depth = depth;
-	t->rest = tremolo_rest(depth);
+	t->rest = ss_efx_tremolo_rest(depth);
 }
 void ss_efx_tremolo_process(SS_EFXTremolo *t) {
 	const double phase = ss_gs_lfo_process(&t->lfo);

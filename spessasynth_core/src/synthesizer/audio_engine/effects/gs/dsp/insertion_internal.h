@@ -99,6 +99,10 @@ SS_InsertionProcessor *ss_insertion_ph_auto_wah_create(uint32_t type, uint32_t s
 SS_InsertionProcessor *ss_insertion_stereo_flanger_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 SS_InsertionProcessor *ss_insertion_step_flanger_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 SS_InsertionProcessor *ss_insertion_stereo_chorus_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+/* Hexa Chorus, Tremolo Chorus, Space D (the multi-tap chorus family). */
+SS_InsertionProcessor *ss_insertion_hexa_chorus_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+SS_InsertionProcessor *ss_insertion_tremolo_chorus_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+SS_InsertionProcessor *ss_insertion_space_d_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 
 /* ── Phaser and AutoWah internals ────────────────────────────────────────── */
 /* PhAutoWah runs a phaser and an auto-wah in parallel, embedding both by

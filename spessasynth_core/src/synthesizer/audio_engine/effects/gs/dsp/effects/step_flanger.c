@@ -41,7 +41,7 @@ SS_InsertionProcessor *ss_insertion_step_flanger_create(uint32_t type, uint32_t 
 	(void)max_buf_size;
 	SS_StereoModDelayFX *e = (SS_StereoModDelayFX *)calloc(1, sizeof(*e));
 	if(!e) return NULL;
-	if(!ss_efx_stereo_mod_delay_init(e, type, sample_rate, STEP_DEFAULTS, sf_update)) {
+	if(!ss_efx_stereo_mod_delay_init(e, type, sample_rate, STEP_DEFAULTS, sf_update, 1)) {
 		free(e);
 		return NULL;
 	}

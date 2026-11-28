@@ -78,7 +78,7 @@ static void smd_set_param(SS_InsertionProcessor *self, int p, int v) {
 	SS_StereoModDelayFX *e = (SS_StereoModDelayFX *)self;
 	const int idx = p - 0x03;
 	if(idx < 0 || idx >= 20) return;
-	if(v < 0 || v > e->param_max[idx]) return;
+	if(v < 0 || v < e->param_min[idx] || v > e->param_max[idx]) return;
 	e->parameters[idx] = (uint8_t)v;
 	e->update(e);
 }
@@ -105,7 +105,7 @@ static void smd_free(SS_InsertionProcessor *self) {
 }
 
 bool ss_efx_stereo_mod_delay_init(SS_StereoModDelayFX *e, uint32_t type, uint32_t sample_rate,
-	const uint8_t *defaults, void (*update)(SS_StereoModDelayFX *)) {
+	const uint8_t *defaults, void (*update)(SS_StereoModDelayFX *), int reads) {
 	e->base.type = type;
 	e->base.process = smd_process;
 	e->base.set_parameter = smd_set_param;
@@ -116,10 +116,11 @@ bool ss_efx_stereo_mod_delay_init(SS_StereoModDelayFX *e, uint32_t type, uint32_
 	e->defaults = defaults;
 	e->update = update;
 	memset(e->param_max, 0x7f, sizeof(e->param_max));
+	memset(e->param_min, 0, sizeof(e->param_min));
 	const double sr = (double)sample_rate;
 	ss_gs_lfo_init(&e->lfo, sr);
-	if(!ss_gs_mod_delay_init(&e->delay_l, sr, SS_SMD_LONGEST_MS, 1)) return false;
-	if(!ss_gs_mod_delay_init(&e->delay_r, sr, SS_SMD_LONGEST_MS, 1)) {
+	if(!ss_gs_mod_delay_init(&e->delay_l, sr, SS_SMD_LONGEST_MS, reads)) return false;
+	if(!ss_gs_mod_delay_init(&e->delay_r, sr, SS_SMD_LONGEST_MS, reads)) {
 		ss_gs_mod_delay_free(&e->delay_l);
 		return false;
 	}

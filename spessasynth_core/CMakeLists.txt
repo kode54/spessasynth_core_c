@@ -120,6 +120,9 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/gs/dsp/effects/stereo_modulated_delay.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/stereo_chorus_flanger.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/step_flanger.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/hexa_chorus.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/tremolo_chorus.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/space_d.c
     src/synthesizer/processor.c
     src/sequencer/sequencer.c
     src/sflist/sflist.c

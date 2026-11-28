@@ -23,6 +23,9 @@ typedef struct {
 	double depth, rest, smoothed;
 } SS_EFXTremolo;
 
+/** The unmodulated remainder of a tremolo of this depth: what its wave leaves
+ *  at its zero crossing (Tremolo Chorus runs its own wave and needs it). */
+double ss_efx_tremolo_rest(double depth);
 void ss_efx_tremolo_init(SS_EFXTremolo *t, double sr);
 void ss_efx_tremolo_set_pan(SS_EFXTremolo *t, bool pan);
 void ss_efx_tremolo_set_wave(SS_EFXTremolo *t, int wave);

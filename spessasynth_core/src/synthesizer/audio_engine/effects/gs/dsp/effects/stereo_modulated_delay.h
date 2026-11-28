@@ -28,6 +28,7 @@ struct SS_StereoModDelayFX {
 	const uint8_t *defaults;
 	uint8_t parameters[20];
 	uint8_t param_max[20];
+	uint8_t param_min[20];
 	int8_t control[2];
 	SS_GSLfo lfo;
 	SS_GSModulatedDelay delay_l;
@@ -43,11 +44,13 @@ struct SS_StereoModDelayFX {
 	void (*update)(SS_StereoModDelayFX *self);
 };
 
-/** Sets the vtable, the parameters and the blocks. The type's constructor
- *  finishes (its extra settings, then reset).  The vtable's free releases the
- *  two lines and this struct; a type that allocates more overrides it. */
+/** Sets the vtable, the parameters and the blocks, with `reads` reads on each
+ *  line (Space D has two, mixing each side from both lines). The type's
+ *  constructor finishes (its extra settings, then reset).  The vtable's free
+ *  releases the two lines and this struct; a type that allocates more
+ *  overrides it. */
 bool ss_efx_stereo_mod_delay_init(SS_StereoModDelayFX *e, uint32_t type, uint32_t sample_rate,
-	const uint8_t *defaults, void (*update)(SS_StereoModDelayFX *));
+	const uint8_t *defaults, void (*update)(SS_StereoModDelayFX *), int reads);
 /** Dry + wet per side through the balance and the 2-band EQ, from the level
  *  parameter. */
 void ss_efx_stereo_mod_delay_set_output(SS_StereoModDelayFX *e, int balance, int low, int high,
