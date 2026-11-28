@@ -1187,10 +1187,10 @@ void ss_processor_system_reset(SS_Processor *proc) {
 }
 
 void ss_processor_set_midi_volume(SS_Processor *proc, double volume) {
-	/* GM2 specification, section 4.1: volume is squared.
-	 * Though, according to my own testing, Math.E seems like a better choice.
-	 * The curved value is stored as the global MIDI gain parameter.
+	/* The parameter holds the raw 0..1 value; the GM2 section 4.1 square is
+	 * applied once, where the channel gain is built (see parameters.c).
+	 * Applying a curve here on top of that square makes every volume-bearing
+	 * SysEx far too quiet.
 	 */
-	ss_processor_set_midi_parameter(proc, SS_GLOBAL_MIDI_GAIN,
-	                                pow(volume, M_E));
+	ss_processor_set_midi_parameter(proc, SS_GLOBAL_MIDI_GAIN, volume);
 }
