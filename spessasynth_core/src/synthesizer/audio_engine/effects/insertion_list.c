@@ -18,6 +18,8 @@ typedef struct {
 static const SS_InsertionEntry INSERTION_EFFECT_LIST[] = {
 	{ 0x0000, ss_insertion_thru_create },
 	{ 0x0100, ss_insertion_stereo_eq_create },
+	{ 0x0101, ss_insertion_spectrum_create },
+	{ 0x0102, ss_insertion_enhancer_create },
 	{ 0x0120, ss_insertion_phaser_create },
 	{ 0x0121, ss_insertion_auto_wah_create },
 	{ 0x0110, ss_insertion_overdrive_create },

@@ -80,6 +80,8 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/gs/dsp/blocks/state_variable_filter.c
     src/synthesizer/audio_engine/effects/gs/dsp/blocks/drive.c
     src/synthesizer/audio_engine/effects/gs/dsp/blocks/amp_simulator.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/shelf_eq.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/enhancer.c
     src/synthesizer/audio_engine/effects/xg/xg_effect.c
     src/synthesizer/audio_engine/effects/xg/xg_dsp_program.c
     src/synthesizer/audio_engine/effects/xg/xg_reverb.c
@@ -99,6 +101,8 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/insertion/utils.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/thru.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/equalizer.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/spectrum.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/enhancer.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/phaser.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/auto_pan.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/auto_wah.c
