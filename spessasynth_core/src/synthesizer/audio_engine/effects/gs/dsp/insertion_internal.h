@@ -2,7 +2,7 @@
  * insertion_internal.h
  * Shared internals of the insertion effects.
  *
- * Private to src/synthesizer/audio_engine/effects/insertion/; the public
+ * Private to src/synthesizer/audio_engine/effects/; the public
  * surface is spessasynth/synthesizer/dsp/insertion.h.  Mirrors the split
  * upstream uses under effects/insertion/, where utils.ts and convert.ts hold
  * what the individual effects share.

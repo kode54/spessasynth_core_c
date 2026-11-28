@@ -5,7 +5,7 @@
  * Port of upstream effects/insertion/utils.ts.
  */
 
-#include "insertion_internal.h"
+#include "../gs/dsp/insertion_internal.h"
 
 /* ── Biquad helpers ──────────────────────────────────────────────────────── */
 

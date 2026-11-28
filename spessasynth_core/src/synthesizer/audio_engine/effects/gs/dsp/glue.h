@@ -1,0 +1,22 @@
+/*
+ * glue.h
+ * The gain laws every GS effect shares: the shared output stage, level, pan,
+ * shelf and peaking gains. Port of upstream
+ * effects/gs/implementation/dsp/glue.ts.
+ */
+#ifndef SS_GS_DSP_GLUE_H
+#define SS_GS_DSP_GLUE_H
+
+/* The shared output stage: three 127/128 gains. */
+#define SS_EFX_STAGE_GAIN ((127.0 / 128.0) * (127.0 / 128.0) * (127.0 / 128.0))
+#define SS_EFX_STAGE_INPUT (127.0 / 256.0)
+#define SS_EFX_STAGE_OUTPUT (SS_EFX_STAGE_GAIN / SS_EFX_STAGE_INPUT)
+#define SS_EFX_MONO_INPUT (SS_EFX_STAGE_INPUT * 127.0 / 128.0)
+
+double ss_efx_pan_left(int pan);   /* PAN_TABLE[pan] / 128 */
+double ss_efx_pan_right(int pan);  /* PAN_TABLE[127 - pan] / 128 */
+double ss_efx_level_gain(int level);     /* LEVEL_TABLE[level] / 128 */
+double ss_efx_shelf_gain(int value);     /* clamp(value - 64, -12, 12) dB */
+int ss_efx_peaking_gain(int value);      /* clamp(value - 0x34, 0, 24) */
+
+#endif /* SS_GS_DSP_GLUE_H */

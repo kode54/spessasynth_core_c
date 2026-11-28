@@ -5,7 +5,7 @@
  * Port of upstream effects/insertion/ph_auto_wah.ts.
  */
 
-#include "insertion_internal.h"
+#include "../insertion_internal.h"
 
 /* ═══════════════════════════════════════════════════════════════════════════
  * 7.  PhAutoWah (0x1108) — parallel Phaser + AutoWah

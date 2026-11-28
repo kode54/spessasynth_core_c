@@ -1,5 +1,5 @@
 /**
- * tremolo.c
+ * tremolo_effect.c
  * Tremolo (0x0125) and Auto Pan (0x0126) — the Sound Canvas VA model. Port of
  * upstream effects/gs/implementation/dsp/effects/tremolo_effect.ts: per
  * channel DC blocker -> LFO gain -> shelf EQ. Parameters: 1 wave, 2 rate
@@ -8,9 +8,11 @@
  * two channels (a linear crossfade).
  */
 
-#include "insertion_internal.h"
-#include "../gs_dsp.h"
-#include "efx_dsp.h"
+#include "../insertion_internal.h"
+#include "../glue.h"
+#include "../conversion.h"
+#include "../blocks/first_order_filter.h"
+#include "../blocks/tremolo.h"
 
 #define LOW_200 224.5
 #define HIGH_4K 3969.0

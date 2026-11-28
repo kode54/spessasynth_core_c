@@ -59,8 +59,27 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/engine_components/dsp_chain/lowpass_filter.c
     src/synthesizer/audio_engine/engine_components/dsp_chain/modulation_envelope.c
     src/synthesizer/audio_engine/effects/delay_line.c
-    src/synthesizer/audio_engine/effects/gs_dsp.c
-    src/synthesizer/audio_engine/effects/gs_equalizer.c
+    src/synthesizer/audio_engine/effects/gs/equalizer.c
+    src/synthesizer/audio_engine/effects/gs/chorus.c
+    src/synthesizer/audio_engine/effects/gs/delay.c
+    src/synthesizer/audio_engine/effects/gs/dsp/glue.c
+    src/synthesizer/audio_engine/effects/gs/dsp/conversion.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/first_order_filter.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/delay_line.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/send_input.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/lfo.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/biquad.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/peaking_band.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/output_lag.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/mono_mix.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/mono_pan.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/tremolo.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/phaser.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/wah.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/oversampler.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/state_variable_filter.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/drive.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/amp_simulator.c
     src/synthesizer/audio_engine/effects/xg/xg_effect.c
     src/synthesizer/audio_engine/effects/xg/xg_dsp_program.c
     src/synthesizer/audio_engine/effects/xg/xg_reverb.c
@@ -78,17 +97,14 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/insertion_list.c
     src/synthesizer/audio_engine/effects/insertion/convert.c
     src/synthesizer/audio_engine/effects/insertion/utils.c
-    src/synthesizer/audio_engine/effects/insertion/thru.c
-    src/synthesizer/audio_engine/effects/insertion/efx_dsp.c
-    src/synthesizer/audio_engine/effects/insertion/stereo_eq.c
-    src/synthesizer/audio_engine/effects/insertion/phaser.c
-    src/synthesizer/audio_engine/effects/insertion/auto_pan.c
-    src/synthesizer/audio_engine/effects/insertion/auto_wah.c
-    src/synthesizer/audio_engine/effects/insertion/drive.c
-    src/synthesizer/audio_engine/effects/insertion/ph_auto_wah.c
-    src/synthesizer/audio_engine/effects/insertion/tremolo.c
-    src/synthesizer/audio_engine/effects/chorus/chorus.c
-    src/synthesizer/audio_engine/effects/delay/delay.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/thru.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/equalizer.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/phaser.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/auto_pan.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/auto_wah.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/drive_effect.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/ph_auto_wah.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/tremolo_effect.c
     src/synthesizer/processor.c
     src/sequencer/sequencer.c
     src/sflist/sflist.c

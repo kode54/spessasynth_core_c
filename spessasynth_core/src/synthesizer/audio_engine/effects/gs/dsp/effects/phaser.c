@@ -5,9 +5,10 @@
  * Port of upstream effects/insertion/phaser.ts.
  */
 
-#include "insertion_internal.h"
-#include "../gs_dsp.h"
-#include "efx_dsp.h"
+#include "../insertion_internal.h"
+#include "../glue.h"
+#include "../conversion.h"
+#include "../blocks/phaser.h"
 
 /* ═══════════════════════════════════════════════════════════════════════════
  * 3.  Phaser (0x0120) — the legacy body below is kept for PhAutoWah, which

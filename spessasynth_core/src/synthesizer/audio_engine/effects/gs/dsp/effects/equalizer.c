@@ -1,5 +1,5 @@
 /**
- * stereo_eq.c
+ * equalizer.c
  * StereoEQ (0x0100) — the Sound Canvas VA 4-band stereo equalizer. Port of
  * upstream effects/gs/implementation/dsp/effects/equalizer.ts: each channel
  * runs a low and high shelf (the "EQ" box) and two constant-Q peaking bands.
@@ -8,9 +8,10 @@
  * EFX control source 1 modulates the level.
  */
 
-#include "insertion_internal.h"
-#include "../gs_dsp.h"
-#include "efx_dsp.h"
+#include "../insertion_internal.h"
+#include "../glue.h"
+#include "../blocks/first_order_filter.h"
+#include "../blocks/peaking_band.h"
 
 /* The real hardware shelf corners (the low shelves sit above their labels). */
 #define LOW_200 224.5

@@ -5,7 +5,7 @@
  * Port of upstream effects/insertion/thru.ts.
  */
 
-#include "insertion_internal.h"
+#include "../insertion_internal.h"
 
 /* ═══════════════════════════════════════════════════════════════════════════
  * 1.  Thru (0x0000)

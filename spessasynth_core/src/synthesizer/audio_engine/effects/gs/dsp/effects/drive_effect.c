@@ -1,5 +1,5 @@
 /**
- * drive.c
+ * drive_effect.c
  * Overdrive (0x0110) and Distortion (0x0111) — the Sound Canvas VA model.
  * Port of upstream effects/gs/implementation/dsp/effects/{drive_effect,
  * overdrive,distortion}.ts: L+R -> mono mix -> drive -> amp simulator ->
@@ -8,9 +8,13 @@
  * source 1 modulates the drive, source 2 the pan.
  */
 
-#include "insertion_internal.h"
-#include "../gs_dsp.h"
-#include "efx_dsp.h"
+#include "../insertion_internal.h"
+#include "../glue.h"
+#include "../blocks/first_order_filter.h"
+#include "../blocks/amp_simulator.h"
+#include "../blocks/drive.h"
+#include "../blocks/mono_mix.h"
+#include "../blocks/mono_pan.h"
 
 #define LOW_200 224.5
 #define HIGH_4K 3969.0

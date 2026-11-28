@@ -5,9 +5,13 @@
  * Port of upstream effects/insertion/auto_wah.ts.
  */
 
-#include "insertion_internal.h"
-#include "../gs_dsp.h"
-#include "efx_dsp.h"
+#include "../insertion_internal.h"
+#include "../glue.h"
+#include "../conversion.h"
+#include "../blocks/first_order_filter.h"
+#include "../blocks/mono_mix.h"
+#include "../blocks/mono_pan.h"
+#include "../blocks/wah.h"
 
 /* ═══════════════════════════════════════════════════════════════════════════
  * 6.  AutoWah (0x0121)

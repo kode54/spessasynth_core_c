@@ -4,10 +4,10 @@
  *
  * Port of upstream effects/insertion_list.ts, which holds the equivalent
  * array of processor constructors.  Each entry lives in its own file under
- * insertion/.
+ * gs/dsp/effects/.
  */
 
-#include "insertion/insertion_internal.h"
+#include "gs/dsp/insertion_internal.h"
 
 typedef struct {
 	uint32_t type; /* MSB<<8 | LSB */

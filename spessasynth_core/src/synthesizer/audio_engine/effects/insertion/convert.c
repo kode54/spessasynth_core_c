@@ -5,7 +5,7 @@
  * Port of upstream effects/insertion/convert.ts.
  */
 
-#include "insertion_internal.h"
+#include "../gs/dsp/insertion_internal.h"
 
 /* ── Conversion table (InsertionValueConverter) ───────────────────────────── */
 /* Columns: PreDly,Dly1,Dly2,Dly3,Dly4, Rate1,Rate2, HF,Cut,EQ,LPF,Manual,Azim,Accl */

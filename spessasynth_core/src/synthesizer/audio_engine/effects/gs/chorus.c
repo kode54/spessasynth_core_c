@@ -20,7 +20,10 @@
 #else
 #include "spessasynth/synthesizer/dsp/chorus.h"
 #endif
-#include "../gs_dsp.h"
+#include "dsp/blocks/delay_line.h"
+#include "dsp/blocks/lfo.h"
+#include "dsp/blocks/send_input.h"
+#include "dsp/hardware.h"
 
 /* CHORUS RATE to Hz: the LFO adds 64 x rate to a 24-bit phase every 32 kHz
  * sample (15.5 Hz at 127). */

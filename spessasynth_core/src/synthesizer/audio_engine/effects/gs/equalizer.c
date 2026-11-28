@@ -1,5 +1,5 @@
 /*
- * gs_equalizer.c
+ * equalizer.c
  * The default GS system equalizer (port of upstream
  * effects/gs/implementation/equalizer.ts): two first-order shelving bands in
  * transposed direct form II, low shelf feeding high shelf, per channel.

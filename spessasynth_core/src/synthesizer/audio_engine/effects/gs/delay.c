@@ -20,7 +20,9 @@
 #else
 #include "spessasynth/synthesizer/dsp/delay.h"
 #endif
-#include "../gs_dsp.h"
+#include "dsp/blocks/delay_line.h"
+#include "dsp/blocks/send_input.h"
+#include "dsp/hardware.h"
 
 /* SC-8850 manual p.236: DELAY TIME CENTER to ms segments. */
 typedef struct { uint8_t start, end; double time_start, resolution; } TimeSegment;
