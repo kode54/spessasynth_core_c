@@ -1,0 +1,9 @@
+# Generated artifacts: case MIDIs written by the make_*_repro.mjs generators,
+# renders, and the trimmed test bank. All are one command to regenerate
+# (see README.md), and the bank carries Tyroland samples verbatim.
+efx/
+efx_*/
+univ/
+*.wav
+*.sf2
+recycle_repro.mid
