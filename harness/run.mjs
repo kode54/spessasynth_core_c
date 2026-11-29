@@ -98,7 +98,8 @@ function defaultSoundBank() {
  * test's filename prefix; an explicit --sf overrides everything.
  */
 const SYSTEM_SF = {
-    xg: "/usr/share/soundfonts/syxg80.sf4",
+    // GeneralUserXG.sf4 until the new SFe chunk handling is bug fixed
+    xg: "/usr/share/soundfonts/GeneralUserXG.sf4",
     gs: "/usr/share/soundfonts/scva-v7.sf4",
     gm2: "/usr/share/soundfonts/scva-v7.sf4"
 };
@@ -122,7 +123,9 @@ const DEFAULTS = {
     block: 128,
     voiceCap: 350,
     loopCount: 0,
-    jobs: Math.max(1, Math.min(8, Math.floor(os.cpus().length / 2))),
+    // Each render job holds a Node renderer (~2 GB) plus the C renderer,
+    // so keep the default small; override with --jobs.
+    jobs: Math.max(1, Math.min(4, Math.floor(os.cpus().length / 4))),
     failBelow: null,
     autoAllocate: false,
     effects: true,
