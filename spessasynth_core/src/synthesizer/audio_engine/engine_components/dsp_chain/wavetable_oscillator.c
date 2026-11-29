@@ -100,26 +100,36 @@ static bool get_sample_hermite(SS_Voice *v, float *out, int count, double step) 
 	const float *data = s->sample_data;
 	bool has_looped = s->has_looped;
 
+	/* The cubic runs between floor(cursor) and floor(cursor)+1, so the four
+	 * points are floor-1 .. floor+2, exactly as upstream's HermiteOscillator.
+	 * (An earlier version read floor .. floor+3 — the same cubic one segment
+	 * late, a constant one-sample lead on every sustained voice.) */
 	if(s->is_looping) {
-		int loop_len = (int)(s->loop_end - s->loop_start);
+		const int loop_start = (int)s->loop_start;
+		const int loop_end = (int)s->loop_end;
+		const int loop_len = loop_end - loop_start;
 		for(int i = 0; i < count; i++) {
-			while(cur >= (double)s->loop_end) {
+			while(cur >= (double)loop_end) {
 				cur -= (double)loop_len;
 				has_looped = true;
 			}
-			int y0 = (int)cur;
-			int y1 = y0 + 1, y2 = y0 + 2, y3 = y0 + 3;
+			const int y0 = (int)cur;
+			int ym1 = y0 - 1, y1 = y0 + 1, y2 = y0 + 2;
 			const double t = cur - (double)y0;
-			/* A single subtraction is not enough when the loop is shorter than
-			 * the interpolation window (e.g. OmegaGMGS2.sf2 Crash Cymbal, loop
-			 * length 1) */
-			while(y1 >= (int)s->loop_end) y1 -= loop_len;
-			while(y2 >= (int)s->loop_end) y2 -= loop_len;
-			while(y3 >= (int)s->loop_end) y3 -= loop_len;
-			const double xm1 = data[y0];
-			const double x0 = data[y1];
-			const double x1 = data[y2];
-			const double x2 = data[y3];
+			/* After looping the point before the loop start is the loop's last
+			 * point; before the first loop it is the raw sample data, and there
+			 * is no point before index 0 so it is duplicated. */
+			if(has_looped) {
+				if(ym1 < loop_start) ym1 += loop_len;
+			} else if(ym1 < 0) ym1 = 0;
+			/* While (not a single subtraction): the loop can be shorter than the
+			 * interpolation window (e.g. OmegaGMGS2.sf2 Crash Cymbal, length 1). */
+			while(y1 >= loop_end) y1 -= loop_len;
+			while(y2 >= loop_end) y2 -= loop_len;
+			const double xm1 = data[ym1];
+			const double x0 = data[y0];
+			const double x1 = data[y1];
+			const double x2 = data[y2];
 			const double c = (x1 - xm1) * 0.5;
 			const double vv = x0 - x1;
 			const double w = c + vv;
@@ -129,18 +139,20 @@ static bool get_sample_hermite(SS_Voice *v, float *out, int count, double step) 
 			cur += step;
 		}
 	} else {
+		const int end = (int)s->end;
 		for(int i = 0; i < count; i++) {
-			int y0 = (int)cur;
-			int y1 = y0 + 1, y2 = y0 + 2, y3 = y0 + 3;
-			const double t = cur - (double)y0;
-			if(y1 >= (int)s->end || y2 >= (int)s->end || y3 >= (int)s->end) {
+			const int y0 = (int)cur;
+			/* Upstream ends only when the next point is out of range; the
+			 * window's outer points duplicate the edges instead. */
+			if(y0 + 1 >= end) {
 				memset(out + i, 0, (count - i) * sizeof(float));
 				return false;
 			}
-			const double xm1 = data[y0];
-			const double x0 = data[y1];
-			const double x1 = data[y2];
-			const double x2 = data[y3];
+			const double t = cur - (double)y0;
+			const double xm1 = data[y0 > 0 ? y0 - 1 : 0];
+			const double x0 = data[y0];
+			const double x1 = data[y0 + 1];
+			const double x2 = data[y0 + 2 < end ? y0 + 2 : end - 1];
 			const double c = (x1 - xm1) * 0.5;
 			const double vv = x0 - x1;
 			const double w = c + vv;
