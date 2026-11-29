@@ -18,7 +18,7 @@ static bool category_0_address(int k) {
 	return k == 0x28 || k == 0x2d || k == 0x33 || k == 0x38 || k == 0x3a || k == 0x3b;
 }
 
-float xg_chop32(double value) {
+double xg_chop32(double value) {
 	float f = (float)value;
 	if(fabsf(f) > fabs(value))
 		f = nextafterf(f, 0.0f);
@@ -223,7 +223,7 @@ void xg_density_allpasses(SS_XGDSPProgram *p, int density, int diffusion, int ro
 
 void xg_equalize_stereo(SS_XGDSPProgram *p, const float *input_left, const float *input_right,
                         float *output_left, float *output_right, int sample_count,
-                        float gain, const uint8_t *list, double *state) {
+                        double gain, const uint8_t *list, double *state) {
 	const float *c = p->coefficients;
 	const double lb1L = c[list[0]], lb0L = c[list[1]], la1L = c[list[2]];
 	const double hb1L = c[list[3]], hb0L = c[list[4]], ha1L = c[list[5]];

@@ -28,7 +28,7 @@ void xg_variation_process(SS_XGDSPProgram *p, const float *input_left, const flo
 
 /* Category 0 (stereo) input stage: two-band EQ into var_input_*. */
 void xg_var_stereo_prepare_input(SS_XGDSPProgram *p, const float *input_left, const float *input_right,
-                                 int sample_count, float gain);
+                                 int sample_count, double gain);
 /* Category 0 push hook: derive LFO integers and rate-dependent coefficients. */
 void xg_var_stereo_push_hook(SS_XGDSPProgram *p, const uint8_t *list, int count, int offset);
 
@@ -43,7 +43,7 @@ uint16_t xg_var_pitch_depth(int value);
 
 /* Scale-only input stage (variation programs without the stereo EQ). */
 void xg_var_scale_prepare_input(SS_XGDSPProgram *p, const float *input_left, const float *input_right,
-                                int sample_count, float gain);
+                                int sample_count, double gain);
 
 /* Category-2 mono base (XGMonoVariationProgram). */
 extern const uint8_t XG_VAR_MONO_UNWRITTEN[5];
@@ -51,7 +51,7 @@ void xg_var_mono_push_hook(SS_XGDSPProgram *p, const uint8_t *list, int count, i
 void xg_var_mix_mono(SS_XGDSPProgram *p, int sample_count);
 void xg_var_filter_output(SS_XGDSPProgram *p, float *buffer, int sample_count);
 void xg_var_mix_output(SS_XGDSPProgram *p, const float *buffer, float *output_left, float *output_right,
-                       int sample_count, float output_gain);
+                       int sample_count, double output_gain);
 void xg_var_mono_input_level(SS_XGDSPProgram *p);
 void xg_var_mono_reset_state(SS_XGDSPProgram *p);
 

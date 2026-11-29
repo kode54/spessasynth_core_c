@@ -43,7 +43,7 @@ static void delay_place_tap(SS_XGDSPProgram *p, int tap, int time, int base) {
 /* ── Render ──────────────────────────────────────────────────────────────── */
 
 static void delay_render(SS_XGDSPProgram *p, float *output_left, float *output_right,
-                         int sample_count, float output_gain) {
+                         int sample_count, double output_gain) {
 	XGDelay *d = DELAY_FROM_PROG(p);
 	float *memory = p->memory;
 	const size_t mask = p->mask;

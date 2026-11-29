@@ -38,17 +38,17 @@ static const uint8_t LIST_EQUALIZER[] = {
 void xg_variation_process(SS_XGDSPProgram *p, const float *input_left, const float *input_right,
                           float *output_left, float *output_right, int sample_count, bool is_insertion) {
 	xg_program_update_connection(p, is_insertion);
-	const float gain = p->input_level *
-		(is_insertion ? (float)XG_INSERTION_INPUT_LEVEL : (float)XG_STEREO_SEND_LEVEL);
+	const double gain = p->input_level *
+		(is_insertion ? XG_INSERTION_INPUT_LEVEL : XG_STEREO_SEND_LEVEL);
 	p->prepare_input(p, input_left, input_right, sample_count, gain);
-	const float output_gain = is_insertion ? (float)XG_INSERTION_OUTPUT_GAIN : (float)XG_RETURN_GAIN;
+	const double output_gain = is_insertion ? XG_INSERTION_OUTPUT_GAIN : XG_RETURN_GAIN;
 	p->render(p, output_left, output_right, sample_count, output_gain);
 	xg_advance_fade(p, sample_count, is_insertion ? 1.0f : (float)XG_VARIATION_INPUT_LEVEL);
 }
 
 /* Category 0 input stage: two-band EQ into the prepared var_input buffers. */
 void xg_var_stereo_prepare_input(SS_XGDSPProgram *p, const float *input_left, const float *input_right,
-                                 int sample_count, float gain) {
+                                 int sample_count, double gain) {
 	xg_equalize_stereo(p, input_left, input_right, p->var_input_left, p->var_input_right,
 	                   sample_count, gain, LIST_EQUALIZER, p->var_eq_state);
 }
@@ -142,7 +142,7 @@ uint16_t xg_var_pitch_depth(int value) {
 }
 
 void xg_var_scale_prepare_input(SS_XGDSPProgram *p, const float *input_left, const float *input_right,
-                                int sample_count, float gain) {
+                                int sample_count, double gain) {
 	for(int i = 0; i < sample_count; i++) {
 		p->var_input_left[i] = input_left[i] * gain;
 		p->var_input_right[i] = input_right[i] * gain;
@@ -215,7 +215,7 @@ void xg_var_filter_output(SS_XGDSPProgram *p, float *buffer, int sample_count) {
 }
 
 void xg_var_mix_output(SS_XGDSPProgram *p, const float *buffer, float *output_left, float *output_right,
-                       int sample_count, float output_gain) {
+                       int sample_count, double output_gain) {
 	const double outL = p->coefficients[0xb0], outR = p->coefficients[0xb3];
 	const float *dryL = p->var_dry_left;
 	const float *dryR = p->var_dry_right;

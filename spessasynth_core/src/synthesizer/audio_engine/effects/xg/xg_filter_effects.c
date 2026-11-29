@@ -41,7 +41,7 @@ static const uint8_t KAR_LIST_WET[] = { 0xbb };
 static const uint8_t KAR_LIST_DRY_WET[] = { 0xae, 0xac };
 static const uint8_t KAR_LIST_MONO_INPUT[] = { 0x6d, 0x6e };
 
-static void kar_render(SS_XGDSPProgram *p, float *oL, float *oR, int n, float output_gain) {
+static void kar_render(SS_XGDSPProgram *p, float *oL, float *oR, int n, double output_gain) {
 	XGKaraoke *k = KAR_FROM_PROG(p);
 	float *memory = p->memory;
 	const float *c = p->coefficients;
@@ -164,7 +164,7 @@ static const uint8_t WAH_LIST_HIGH_LEFT[] = { 0x84, 0x83, 0x85 };
 static const uint8_t WAH_LIST_OUTPUT[] = { 0xb9, 0xba };
 static const uint8_t WAH_LIST_DRY_WET[] = { 0xab, 0xad };
 
-static void wah_render(SS_XGDSPProgram *p, float *oL, float *oR, int n, float output_gain) {
+static void wah_render(SS_XGDSPProgram *p, float *oL, float *oR, int n, double output_gain) {
 	XGAutoWah *w = WAH_FROM_PROG(p);
 	const float *c = p->coefficients;
 	const float *inL = p->var_input_left;
@@ -288,7 +288,7 @@ static const uint8_t PHA_LIST_HIGH_LEFT[] = { 0x71, 0x70, 0x72 };
 static const uint8_t PHA_LIST_LOW_RIGHT[] = { 0x74, 0x73, 0x75 };
 static const uint8_t PHA_LIST_HIGH_RIGHT[] = { 0x77, 0x76, 0x78 };
 
-static void pha_render(SS_XGDSPProgram *p, float *oL, float *oR, int n, float output_gain) {
+static void pha_render(SS_XGDSPProgram *p, float *oL, float *oR, int n, double output_gain) {
 	XGPhaser *ph = PHA_FROM_PROG(p);
 	const float *c = p->coefficients;
 	const float *inL = p->var_input_left;

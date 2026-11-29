@@ -35,7 +35,7 @@ typedef struct {
 static double clip1(double v) { return v > 1 ? 1 : (v < -1 ? -1 : v); }
 
 static void trem_render(SS_XGDSPProgram *p, float *output_left, float *output_right,
-                        int sample_count, float output_gain) {
+                        int sample_count, double output_gain) {
 	XGTremolo *t = TREM_FROM_PROG(p);
 	float *memory = p->memory;
 	const size_t mask = p->mask;

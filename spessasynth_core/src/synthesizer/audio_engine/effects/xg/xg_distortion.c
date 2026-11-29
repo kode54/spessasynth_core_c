@@ -39,7 +39,7 @@ typedef struct {
 
 static double clip_dist(double v) { return v > CLIP_HIGH ? CLIP_HIGH : (v < CLIP_LOW ? CLIP_LOW : v); }
 
-static void dist_render(SS_XGDSPProgram *p, float *oL, float *oR, int n, float output_gain) {
+static void dist_render(SS_XGDSPProgram *p, float *oL, float *oR, int n, double output_gain) {
 	xg_var_mix_mono(p, n);
 	const float *c = p->coefficients;
 	const double drive = c[0x76], gain2 = c[0x83], gain3 = c[0x87], gain4 = c[0x8a], gain5 = c[0x8d], gain6 = c[0x90];

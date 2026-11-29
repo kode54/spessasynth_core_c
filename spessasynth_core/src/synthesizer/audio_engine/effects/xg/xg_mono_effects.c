@@ -24,7 +24,7 @@ typedef struct {
 	const XGMonoPresetDef *preset;
 } XGThreeBandEQ;
 
-static void eq3_render(SS_XGDSPProgram *p, float *oL, float *oR, int n, float output_gain) {
+static void eq3_render(SS_XGDSPProgram *p, float *oL, float *oR, int n, double output_gain) {
 	xg_var_mix_mono(p, n);
 	xg_var_filter_output(p, p->var_mono, n);
 	xg_var_mix_output(p, p->var_mono, oL, oR, n, output_gain);
@@ -91,7 +91,7 @@ static uint16_t er_reflection_gain(int index) {
 	return XG_REFLECTION_GAIN[i < 0 ? 0 : (i > 191 ? 191 : i)];
 }
 
-static void er_render(SS_XGDSPProgram *p, float *oL, float *oR, int n, float output_gain) {
+static void er_render(SS_XGDSPProgram *p, float *oL, float *oR, int n, double output_gain) {
 	XGEarlyRef *e = ER_FROM_PROG(p);
 	xg_var_mix_mono(p, n);
 	float *memory = p->memory;

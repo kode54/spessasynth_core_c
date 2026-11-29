@@ -34,7 +34,7 @@ typedef struct {
 
 #define SYM_FROM_PROG(p) ((XGSymphonic *)((char *)(p) - offsetof(XGSymphonic, base)))
 
-static void sym_render(SS_XGDSPProgram *p, float *oL, float *oR, int n, float output_gain) {
+static void sym_render(SS_XGDSPProgram *p, float *oL, float *oR, int n, double output_gain) {
 	XGSymphonic *s = SYM_FROM_PROG(p);
 	float *memory = p->memory;
 	const size_t mask = p->mask;
@@ -175,7 +175,7 @@ typedef struct {
 
 #define ROT_FROM_PROG(p) ((XGRotary *)((char *)(p) - offsetof(XGRotary, base)))
 
-static void rot_render(SS_XGDSPProgram *p, float *oL, float *oR, int n, float output_gain) {
+static void rot_render(SS_XGDSPProgram *p, float *oL, float *oR, int n, double output_gain) {
 	XGRotary *r = ROT_FROM_PROG(p);
 	float *memory = p->memory;
 	const size_t mask = p->mask;
@@ -309,7 +309,7 @@ typedef struct {
 	const XGVar0PresetDef *preset;
 } XGTwoBandEQ;
 
-static void eq_render(SS_XGDSPProgram *p, float *oL, float *oR, int n, float output_gain) {
+static void eq_render(SS_XGDSPProgram *p, float *oL, float *oR, int n, double output_gain) {
 	const float *inL = p->var_input_left;
 	const float *inR = p->var_input_right;
 	for(int i = 0; i < n; i++) {

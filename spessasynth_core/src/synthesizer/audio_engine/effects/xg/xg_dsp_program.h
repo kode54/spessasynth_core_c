@@ -100,16 +100,16 @@ typedef struct SS_XGDSPProgram {
 	int wah_step; /* category 3 (auto wah/karaoke) LFO step */
 	int sweep_step, sweep_offset; /* category 1 (phaser) LFO step/offset */
 	void (*prepare_input)(struct SS_XGDSPProgram *p, const float *input_left,
-	                      const float *input_right, int sample_count, float gain);
+	                      const float *input_right, int sample_count, double gain);
 	void (*render)(struct SS_XGDSPProgram *p, float *output_left, float *output_right,
-	               int sample_count, float output_gain);
+	               int sample_count, double output_gain);
 	/* Coefficients the category's rules never write; preserved across pushes. */
 	const uint8_t *unwritten;
 	size_t unwritten_count;
 } SS_XGDSPProgram;
 
 /* Rounding helpers matching the original's x87 24-bit truncating FPU. */
-float xg_chop32(double value);
+double xg_chop32(double value);
 float xg_biased_round(double value);
 float xg_word_to_float(uint16_t word, int mode);
 int xg_to_signed16(uint16_t value);
@@ -139,7 +139,7 @@ void xg_density_allpasses(SS_XGDSPProgram *p, int density, int diffusion, int ro
                           const uint8_t *address_list);
 void xg_equalize_stereo(SS_XGDSPProgram *p, const float *input_left, const float *input_right,
                         float *output_left, float *output_right, int sample_count,
-                        float gain, const uint8_t *list, double *state);
+                        double gain, const uint8_t *list, double *state);
 
 /* Filter designer. */
 void xg_design_first_order(SS_XGDSPProgram *p, XGFilterShape shape, int frequency,
