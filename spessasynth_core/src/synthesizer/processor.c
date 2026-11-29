@@ -109,8 +109,32 @@ SS_BasicPreset *ss_processor_resolve_preset(SS_Processor *proc,
 	return p;
 }
 
+/* Drop cached user-kit voice data for one kit (kit < 0: all kits).  Called
+ * where upstream clears its voice cache: bank list changes, and a user kit
+ * being committed at program change. */
+void ss_processor_purge_user_drum_cache(SS_Processor *proc, int kit) {
+	int lo = kit < 0 ? 0 : kit;
+	int hi = kit < 0 ? SS_USER_DRUM_SET_COUNT : kit + 1;
+	if(lo < 0) lo = 0;
+	if(hi > SS_USER_DRUM_SET_COUNT) hi = SS_USER_DRUM_SET_COUNT;
+	for(int k = lo; k < hi; k++) {
+		for(int n = 0; n < 128; n++) {
+			for(int v = 0; v < 128; v++) {
+				SS_SynthesisData **slot = &proc->user_drum_voice_cache[k][n][v];
+				if(*slot) {
+					ss_synthesis_data_free_array(*slot, proc->user_drum_voice_cache_count[k][n][v]);
+					*slot = NULL;
+				}
+			}
+		}
+	}
+}
+
 /** Re-resolve preset for every channel after a soundbank or system change. */
 static void proc_refresh_presets(SS_Processor *proc) {
+	/* Upstream's updatePresetList clears the voice cache before re-pointing
+	 * the channels at the new preset objects. */
+	ss_processor_purge_user_drum_cache(proc, -1);
 	SS_FilteredBank **arr = NULL;
 	size_t total = proc_collect_fbanks(proc, &arr);
 	for(int i = 0; i < proc->channel_count; i++) {
@@ -233,6 +257,9 @@ void ss_processor_free(SS_Processor *proc) {
 
 	/* Channels retire their voices into the pool; free it once they're gone. */
 	ss_voice_pool_free(&proc->voice_pool);
+
+	/* Cached user-kit voice data references samples owned by the banks. */
+	ss_processor_purge_user_drum_cache(proc, -1);
 
 	for(size_t i = 0; i < proc->bank_group_count; i++) {
 		SS_ProcessorBankGroup *g = &proc->bank_groups[i];

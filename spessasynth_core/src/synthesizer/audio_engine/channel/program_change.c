@@ -19,6 +19,7 @@
 
 extern void ss_channel_reset_drum_params(SS_MIDIChannel *ch);
 extern void ss_preset_precache(SS_BasicPreset *p);
+extern void ss_processor_purge_user_drum_cache(SS_Processor *proc, int kit);
 
 void ss_channel_program_change(SS_MIDIChannel *ch, int program) {
 	if(ch->system_params.preset_lock) return;
@@ -68,6 +69,9 @@ void ss_channel_program_change(SS_MIDIChannel *ch, int program) {
 	 * locking a part's drum parameters does not lock the kit bindings. */
 	const int user_kit = ss_preset_user_drum_set(proc, ch->preset);
 	if(user_kit >= 0 && !proc->system_params.user_drum_lock) {
+		/* Upstream purges the kit's cached voice data here, so the re-resolved
+		 * bindings' samples replace the ones frozen at first use. */
+		ss_processor_purge_user_drum_cache(proc, user_kit);
 		const SS_UserDrumSet *uds = &proc->user_drum_sets[user_kit];
 		for(int i = 0; i < 128; i++) {
 			const SS_UserDrumKey *b = &uds->keys[i];

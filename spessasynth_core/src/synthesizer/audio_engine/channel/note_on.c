@@ -314,10 +314,38 @@ void ss_channel_note_on_ex(SS_MIDIChannel *ch, int note, int vel, double time, b
 		if(src) sound_bank_note = b->source_note;
 	}
 
-	/* Get synthesis data for this (note, velocity) */
+	/* Get synthesis data for this (note, velocity).
+	 * Upstream resolves through its cached getVoicesForPreset, so a *user kit*
+	 * keeps playing the samples resolved at the key's first use (with whatever
+	 * binding was active then) until a program change commits the kit and
+	 * purges that cache -- DT1 user drum writes alone do not retune audible
+	 * notes.  Mirror it: store the resolved array per (kit, key, velocity);
+	 * silent resolutions cache a non-NULL zero-count sentinel so they too
+	 * persist across binding changes. */
 	SS_SynthesisData *synth_data = NULL;
-	size_t sd_count = note_preset ? ss_preset_get_synthesis_data(note_preset, sound_bank_note, real_vel, &synth_data)
-	                              : 0;
+	size_t sd_count = 0;
+	bool sd_cached = false;
+	if(user_kit >= 0 && note >= 0 && note < 128) {
+		SS_SynthesisData **slot = &proc->user_drum_voice_cache[user_kit][note][real_vel];
+		if(*slot) {
+			synth_data = *slot;
+			sd_count = proc->user_drum_voice_cache_count[user_kit][note][real_vel];
+			sd_cached = true;
+		} else {
+			if(note_preset)
+				sd_count = ss_preset_get_synthesis_data(note_preset, sound_bank_note, real_vel, &synth_data);
+			if(!synth_data) synth_data = (SS_SynthesisData *)calloc(1, sizeof(SS_SynthesisData));
+			if(synth_data && sd_count <= UINT16_MAX) {
+				*slot = synth_data;
+				proc->user_drum_voice_cache_count[user_kit][note][real_vel] = (uint16_t)sd_count;
+				sd_cached = true;
+			}
+			/* Otherwise (absurd zone count, or allocation failure): stay
+			 * uncached and free the fresh array at the end like before. */
+		}
+	} else if(note_preset) {
+		sd_count = ss_preset_get_synthesis_data(note_preset, sound_bank_note, real_vel, &synth_data);
+	}
 
 	/* Voices appended below belong to this note-on; the cap enforcement
 	 * must never steal them back. */
@@ -523,6 +551,6 @@ void ss_channel_note_on_ex(SS_MIDIChannel *ch, int note, int vel, double time, b
 		if(proc) proc->voice_count++;
 	}
 
-	ss_synthesis_data_free_array(synth_data, sd_count);
+	if(!sd_cached) ss_synthesis_data_free_array(synth_data, sd_count);
 	ss_channel_remove_finished_voices(ch);
 }

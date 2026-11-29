@@ -932,6 +932,16 @@ typedef struct SS_Processor {
 	 * bank kit occupies their MIDI address; the C port has no preset-list API,
 	 * so that half has nothing to report. */
 	SS_BasicPreset user_drum_presets[SS_USER_DRUM_SET_COUNT];
+	/* Voice data cache for user kits, mirroring upstream's cachedVoices for
+	 * UserDrumSet: a kit key's sample resolution is computed at first use and
+	 * stays audible until the kit is *committed* -- a program change to the
+	 * kit purges this cache and copies the current bindings into the part's
+	 * live drum parameters.  DT1 user drum writes alone change the bindings
+	 * but stay inaudible until that commit (the gs_user_drum_set_test checks
+	 * exactly this).  Keyed [kit][key][velocity]; NULL = not resolved yet.
+	 * Silent resolutions cache a non-NULL entry with count 0. */
+	SS_SynthesisData *user_drum_voice_cache[SS_USER_DRUM_SET_COUNT][128][128];
+	uint16_t user_drum_voice_cache_count[SS_USER_DRUM_SET_COUNT][128][128];
 	double pan_left, pan_right;
 	double volume_envelope_smoothing_factor;
 	double filter_smoothing_factor;
