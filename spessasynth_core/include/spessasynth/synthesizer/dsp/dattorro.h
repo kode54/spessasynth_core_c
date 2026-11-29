@@ -11,51 +11,37 @@
 extern "C" {
 #endif
 
-/* ── Dattoro Delay Line type ─────────────────────────────────────────────── */
-
+/* Dattorro reverb: the pre v4.4.11 GS Reverb, tuned for Hall 2.
+ * Port of upstream effects/gs/implementation/dsp/dattorro.ts (khoin's
+ * DattorroReverbNode, public domain, adapted by spessasus).
+ * Used as GS reverb character 8 (SpessaSynth extension macro "Spessa 1"). */
 typedef struct {
-	float *buffer;
-	unsigned int writeIndex;
-	unsigned int readIndex;
-	unsigned int mask;
-} SS_DattorroDelayLine;
-
-SS_DattorroDelayLine SPESSASYNTH_EXPORTS *ss_dattorro_delay_line_create(
-double delay, float sampleRate);
-void SPESSASYNTH_EXPORTS ss_dattorro_delay_line_free(
-SS_DattorroDelayLine *delayLine);
-void SPESSASYNTH_EXPORTS ss_dattorro_delay_line_clear(
-SS_DattorroDelayLine *delayLine);
-
-/* ── Dattoro Reverb type ─────────────────────────────────────────────────── */
-
-typedef struct {
+	/* Params. preDelay is in samples (min 0, max sample rate - 1),
+	 * preLPF, decay and gain are 0 to 1. */
 	unsigned int preDelay;
-	double preLPF;
-	double inputDiffusion[2];
-	double decay;
-	double decayDiffusion[2];
-	double damping;
-	double excursionRate;
-	double excursionDepth;
-	double gain;
+	double preLPF, decay, gain;
 	double sampleRate;
-	double lp[3];
-	double excPhase;
-	unsigned int pDWrite;
-	unsigned int pDLength;
-	short *taps;
+	/* State */
+	double lp1, lp2, lp3;
+	/* Separate LFO phases to allow safe wrapping at 2pi. */
+	double excPhase1, excPhase2;
+	unsigned int pDWrite, pDMask;
 	float *pDelay;
-	SS_DattorroDelayLine **delays;
+	int taps[14];
+	float *delayBuffers[12];
+	int delayWrite[12], delayRead[12], delayMask[12];
 } SS_DattorroReverb;
 
-SS_DattorroReverb SPESSASYNTH_EXPORTS *ss_dattorro_reverb_create(float sampleRate);
+SS_DattorroReverb SPESSASYNTH_EXPORTS *ss_dattorro_reverb_create(double sampleRate);
 void SPESSASYNTH_EXPORTS ss_dattorro_reverb_clear(SS_DattorroReverb *reverb);
 void SPESSASYNTH_EXPORTS ss_dattorro_reverb_free(SS_DattorroReverb *reverb);
+
+/* Processes the effect. Input is zero-based, the outputs are startIndex
+ * based, and the result is ADDED to them. */
 void SPESSASYNTH_EXPORTS ss_dattorro_reverb_process(SS_DattorroReverb *reverb,
                                                     const float *input,
                                                     float *outputLeft, float *outputRight,
-                                                    int sample_count);
+                                                    int startIndex, int sampleCount);
 
 #ifdef __cplusplus
 }

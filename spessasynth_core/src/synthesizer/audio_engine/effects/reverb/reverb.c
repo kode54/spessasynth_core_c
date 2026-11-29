@@ -6,7 +6,8 @@
  * four Schroeder allpasses, then two independent tanks (allpass, delay,
  * allpass, delay, a damping low pass and the time gain back to the start).
  * The stereo image comes from the output taps alone, four per side. The
- * two delay characters are a single feedback delay line.
+ * two delay characters are a single feedback delay line. Character 8 is the
+ * pre v4.4.11 GS reverb: it bypasses all of that and runs dattorro.c as is.
  *
  * Delays are the 32 kHz sample counts of the Sound Canvas, rounded to whole
  * samples at the host rate. Only whole-sample reads are used here.
@@ -22,8 +23,10 @@
 
 #if __has_include(<spessasynth_core/spessasynth.h>)
 #include <spessasynth_core/reverb.h>
+#include <spessasynth_core/dattorro.h>
 #else
 #include "spessasynth/synthesizer/dsp/reverb.h"
+#include "spessasynth/synthesizer/dsp/dattorro.h"
 #endif
 
 #define HARDWARE_RATE 32000.0
@@ -240,6 +243,13 @@ static const ReverbCharacter CHARACTERS[6] = {
 
 #define CHARACTER_DELAY 6
 #define CHARACTER_PANNING_DELAY 7
+/* The pre v4.4.11 GS Reverb (a SpessaSynth extension). */
+#define CHARACTER_DATTORRO 8
+
+/* The pre v4.4.11 GS Reverb's output gain per LEVEL step.
+ * It is tuned without the gain of the GS sends (upstream GS_SENDS_GAIN),
+ * so we take it out. */
+#define DATTORRO_LEVEL_GAIN (1.0 / (345.0 * 1.2))
 
 /* ── The reverb ──────────────────────────────────────────────────────────── */
 
@@ -264,6 +274,7 @@ struct SS_Reverb {
 	unsigned delaySamples, delayHalfSamples;
 	double delayFeedbackGain;
 	unsigned maxBufferSize;
+	SS_DattorroReverb *dattorro;
 };
 
 static void reverb_clear_lines(SS_Reverb *r) {
@@ -273,6 +284,7 @@ static void reverb_clear_lines(SS_Reverb *r) {
 	gs_tank_clear(&r->left);
 	gs_tank_clear(&r->right);
 	gs_delay_clear(&r->delayLine);
+	ss_dattorro_reverb_clear(r->dattorro);
 }
 
 SS_Reverb *ss_reverb_create(double sampleRate, int maxBufferSize) {
@@ -306,6 +318,7 @@ SS_Reverb *ss_reverb_create(double sampleRate, int maxBufferSize) {
 	gs_tank_init(&r->left, sampleRate, maxAp1, maxD1, maxAp2, maxD2, step);
 	gs_tank_init(&r->right, sampleRate, maxAp1, maxD1, maxAp2, maxD2, step);
 	gs_delay_init(&r->delayLine, (unsigned)ceil((DELAY_BASE + DELAY_STEP * 127) * step));
+	r->dattorro = ss_dattorro_reverb_create(sampleRate);
 
 	r->lines[0] = &r->diffuser[0].line;
 	r->lines[1] = &r->diffuser[1].line;
@@ -330,8 +343,7 @@ SS_Reverb *ss_reverb_create(double sampleRate, int maxBufferSize) {
 void ss_reverb_reset(SS_Reverb *r) {
 	if(!r) return;
 	reverb_clear_lines(r);
-	r->outputGain = 1;
-	r->parameters.level = LEVEL_UNITY;
+	ss_reverb_set_level(r, (unsigned char)LEVEL_UNITY);
 	r->parameters.preLowpass = 0;
 	gs_send_pre_lp(&r->input, 0);
 	r->parameters.character = 0;
@@ -355,6 +367,7 @@ void ss_reverb_free(SS_Reverb *r) {
 	gs_tank_free(&r->left);
 	gs_tank_free(&r->right);
 	gs_delay_free(&r->delayLine);
+	ss_dattorro_reverb_free(r->dattorro);
 	free(r);
 }
 
@@ -362,6 +375,7 @@ void ss_reverb_set_level(SS_Reverb *r, unsigned char level) {
 	if(!r) return;
 	r->parameters.level = level;
 	r->outputGain = (double)level / LEVEL_UNITY;
+	r->dattorro->gain = (double)level * DATTORRO_LEVEL_GAIN;
 }
 
 void ss_reverb_set_delay_feedback(SS_Reverb *r, unsigned char delayFeedback) {
@@ -397,6 +411,7 @@ void ss_reverb_set_time(SS_Reverb *r, unsigned char time) {
 	r->parameters.time = time;
 	double v = time > 127 ? 127 : time;
 	r->timeGain = FEEDBACK_LIMIT * fmin(v, TIME_AT_LIMIT) / TIME_AT_LIMIT;
+	r->dattorro->decay = 1.2 * (0.05 + (0.65 * v) / 127.0);
 	r->delaySamples = to_host(DELAY_BASE + DELAY_STEP * (int)v, r->step);
 	r->delayHalfSamples = to_host(DELAY_BASE + (DELAY_STEP / 2) * (int)v, r->step);
 }
@@ -406,16 +421,20 @@ void ss_reverb_set_pre_delay_time(SS_Reverb *r, unsigned char preDelayTime) {
 	r->parameters.preDelayTime = preDelayTime;
 	double v = preDelayTime > MAX_PRE_DELAY ? MAX_PRE_DELAY : preDelayTime;
 	r->preDelaySamples = (unsigned)lround(v * r->sampleRate / 1000.0);
+	r->dattorro->preDelay = r->preDelaySamples;
 }
 
 void ss_reverb_set_pre_lowpass(SS_Reverb *r, unsigned char preLowpass) {
 	if(!r) return;
 	r->parameters.preLowpass = preLowpass;
 	gs_send_pre_lp(&r->input, preLowpass);
+	double v = preLowpass > 7 ? 7 : preLowpass;
+	r->dattorro->preLPF = fmin(1.0, 0.2 + (7.0 - v) / 14.0);
 }
 
 void ss_reverb_set_macro(SS_Reverb *r, unsigned char value) {
 	if(!r) return;
+	if(value > 8) return; // Invalid macros are ignored (upstream warns here)
 	/* SC-8850 manual page 81 */
 	ss_reverb_set_level(r, 64);
 	ss_reverb_set_pre_delay_time(r, 0);
@@ -462,6 +481,11 @@ void ss_reverb_set_macro(SS_Reverb *r, unsigned char value) {
 			ss_reverb_set_time(r, 64);
 			ss_reverb_set_delay_feedback(r, 32);
 			break;
+		case 8: /* Spessa 1: Hall 2 with the pre v4.4.11 GS reverb */
+			ss_reverb_set_pre_lowpass(r, 0);
+			ss_reverb_set_time(r, 64);
+			ss_reverb_set_delay_feedback(r, 0);
+			break;
 		default:
 			return;
 	}
@@ -470,6 +494,11 @@ void ss_reverb_set_macro(SS_Reverb *r, unsigned char value) {
 void ss_reverb_process(SS_Reverb *r, const float *input,
                        float *outputL, float *outputR, int sample_count) {
 	if(!r) return;
+	if(r->parameters.character == CHARACTER_DATTORRO) {
+		/* Pre v4.4.11 GS reverb: process as is. */
+		ss_dattorro_reverb_process(r->dattorro, input, outputL, outputR, 0, sample_count);
+		return;
+	}
 	const double outputGain = r->outputGain;
 	const unsigned preDelaySamples = r->preDelaySamples;
 

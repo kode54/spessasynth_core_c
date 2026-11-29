@@ -18,6 +18,8 @@ extern "C" {
 /* The default GS reverb: a Sound Canvas VA model (mono input through a DC
  * blocker and PRE-LPF into a pre delay, four allpass diffusers, two tanks,
  * stereo output taps; the two delay characters are a feedback delay line).
+ * Character 8 (macro 8, "Spessa 1") is a SpessaSynth extension: the pre
+ * v4.4.11 GS reverb (a Dattorro reverb tuned as Hall 2). See dattorro.h.
  * Opaque; the implementation lives in reverb.c. */
 typedef struct SS_Reverb SS_Reverb;
 
