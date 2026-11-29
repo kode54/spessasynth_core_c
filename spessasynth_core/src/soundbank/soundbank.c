@@ -1058,6 +1058,7 @@ typedef struct {
 	SS_BasicPreset *p;
 	uint16_t msb;
 	uint16_t lsb;
+	uint32_t idx; /* insertion order, keeps the sort stable for dedup */
 } SelectablePreset;
 
 static bool selectable_is_drum(const SelectablePreset *e) {
@@ -1081,22 +1082,36 @@ static int compare_selectable(const void *a, const void *b) {
 }
 
 /* Deduplicate by patch identity (first bank wins), then sort by compare().
- * Mirrors SoundBankManager.generatePresetList. Returns the new count. */
+ * Mirrors SoundBankManager.generatePresetList. Returns the new count.
+ *
+ * Sorting by (compare_selectable key, insertion index) makes the dedup an
+ * adjacency scan: within one identity run the smallest idx (the first bank)
+ * comes first, so keeping the first of each run is exactly the old O(n^2)
+ * first-wins behaviour. After dedup every identity key is unique, so
+ * compare_selectable is a total order and the resulting permutation is
+ * identical to dedup-then-qsort. */
+static int compare_dedup_sort(const void *a, const void *b) {
+	const SelectablePreset *aa = (const SelectablePreset *)a;
+	const SelectablePreset *bb = (const SelectablePreset *)b;
+	int c = compare_selectable(aa, bb);
+	if(c != 0) return c;
+	/* Equal compare_selectable key (which already implies equal
+	 * is_gm_gs_drum): keep insertion order so the first bank leads its
+	 * identity run. */
+	return (int)aa->idx - (int)bb->idx; /* idx fits in int32 (preset counts do) */
+}
+
 static size_t selectable_dedup_sort(SelectablePreset *list, size_t count) {
+	qsort(list, count, sizeof(*list), &compare_dedup_sort);
 	size_t out = 0;
 	for(size_t i = 0; i < count; i++) {
-		bool dup = false;
-		for(size_t k = 0; k < out; k++) {
-			if(list[k].p->program == list[i].p->program &&
-			   list[k].msb == list[i].msb && list[k].lsb == list[i].lsb &&
-			   list[k].p->is_gm_gs_drum == list[i].p->is_gm_gs_drum) {
-				dup = true;
-				break;
-			}
+		if(out > 0 && list[out - 1].p->program == list[i].p->program &&
+		   list[out - 1].msb == list[i].msb && list[out - 1].lsb == list[i].lsb &&
+		   list[out - 1].p->is_gm_gs_drum == list[i].p->is_gm_gs_drum) {
+			continue;
 		}
-		if(!dup) list[out++] = list[i];
+		list[out++] = list[i];
 	}
-	qsort(list, out, sizeof(*list), &compare_selectable);
 	return out;
 }
 
@@ -1217,6 +1232,7 @@ static SS_BasicPreset *select_patch_core(SelectablePreset *list, size_t count,
 			list[count].p = p;
 			list[count].msb = (uint16_t)(p->bank_msb + off_msb);
 			list[count].lsb = (uint16_t)(p->bank_lsb + off_lsb);
+			list[count].idx = (uint32_t)count;
 			count++;
 		}
 	}
@@ -1276,6 +1292,7 @@ SS_BasicPreset *ss_filtered_banks_find_preset(SS_FilteredBank *const *fbanks,
 			list[count].p = p;
 			list[count].msb = p->bank_msb;
 			list[count].lsb = p->bank_lsb;
+			list[count].idx = (uint32_t)count;
 			count++;
 		}
 	}
