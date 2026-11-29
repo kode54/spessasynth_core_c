@@ -57,6 +57,9 @@ double ss_efx_delay2(int value) {
 double ss_efx_delay3(int value) {
 	return ss_efx_delay_time(SS_EFX_COL_DLY3, value);
 }
+double ss_efx_delay4(int value) {
+	return ss_efx_delay_time(SS_EFX_COL_DLY4, value);
+}
 double ss_efx_azimuth(int value) {
         return ss_efx_conversion(value, SS_EFX_COL_AZIM);
 }
@@ -82,6 +85,12 @@ double ss_efx_pitch_ratio(int coarse, int fine) {
 
 /* The window's speed by mode, in 32 kHz samples per 64 ms. */
 static const int PITCH_SPEEDS[5] = { 8, 6, 4, 3, 2 };
+double ss_efx_ring_frequency(int value) {
+	const double hz = 440.0 * pow(2.0, ((double)value - 69.0) / 12.0);
+	double step = floor((hz * 65536.0) / 16000.0);
+	if(step > 32767.0) step = 32767.0;
+	return (step * 16000.0) / 65536.0;
+}
 double ss_efx_pitch_window(int mode) {
 	if(mode < 0) mode = 0;
 	if(mode > 4) mode = 4;

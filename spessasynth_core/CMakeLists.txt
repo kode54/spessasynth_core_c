@@ -162,6 +162,15 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/gs/dsp/effects/two_voice_pitch_shifter.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/feedback_pitch_shifter.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/humanizer.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/ring_modulator.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/bass_amp_simulator.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/multi_effect.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/rotary_multi.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/guitar_multis.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/clean_guitar_multi.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/bass_multi.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/rhodes_multi.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/keyboard_multi.c
     src/synthesizer/processor.c
     src/sequencer/sequencer.c
     src/sflist/sflist.c

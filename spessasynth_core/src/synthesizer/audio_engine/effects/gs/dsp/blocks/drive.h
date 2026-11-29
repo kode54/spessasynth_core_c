@@ -44,6 +44,8 @@ extern const SS_EFXDrivePreset SS_EFX_DRIVE_GUITAR_DISTORTION;
 extern const SS_EFXDrivePreset SS_EFX_DRIVE_GUITAR_DISTORTION_HP;
 extern const SS_EFXDrivePreset SS_EFX_DRIVE_HUMANIZER;
 extern const SS_EFXDrivePreset SS_EFX_DRIVE_ROTARY_MULTI;
+extern const SS_EFXDrivePreset SS_EFX_DRIVE_BASS_OVERDRIVE;
+extern const SS_EFXDrivePreset SS_EFX_DRIVE_BASS_DISTORTION;
 
 void ss_efx_drive_init(SS_EFXDrive *d, double sr);
 void ss_efx_drive_free(SS_EFXDrive *d);

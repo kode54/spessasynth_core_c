@@ -71,7 +71,16 @@ static const SS_InsertionEntry INSERTION_EFFECT_LIST[] = {
 	{ 0x0156, ss_insertion_gate_reverb_create },
 	{ 0x0160, ss_insertion_two_voice_pitch_shifter_create },
 	{ 0x0161, ss_insertion_feedback_pitch_shifter_create },
-	{ 0x0103, ss_insertion_humanizer_create }
+	{ 0x0103, ss_insertion_humanizer_create },
+	{ 0x0300, ss_insertion_rotary_multi_create },
+	{ 0x0400, ss_insertion_guitar_multi_1_create },
+	{ 0x0401, ss_insertion_guitar_multi_2_create },
+	{ 0x0402, ss_insertion_guitar_multi_3_create },
+	{ 0x0403, ss_insertion_clean_guitar_multi_1_create },
+	{ 0x0404, ss_insertion_clean_guitar_multi_2_create },
+	{ 0x0405, ss_insertion_bass_multi_create },
+	{ 0x0406, ss_insertion_rhodes_multi_create },
+	{ 0x0500, ss_insertion_keyboard_multi_create }
 };
 
 static const size_t INSERTION_EFFECT_COUNT =

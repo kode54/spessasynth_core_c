@@ -33,6 +33,8 @@ double ss_efx_delay2(int value);
 /* The Dly3 column: 0 to 500 ms, whole 32 kHz samples rounded down, at least
  * one sample. */
 double ss_efx_delay3(int value);
+/* The Dly4 column: 0 to 635 ms (the multis). */
+double ss_efx_delay4(int value);
 /* The HF column: the delays' HF damp corner in Hz, infinite for Bypass
  * (120-127). */
 double ss_efx_hf_damp(int value);
@@ -45,6 +47,10 @@ double ss_efx_pitch_ratio(int coarse, int fine);
 /* The pitch shifter's window in ms: 512 / speed, the speeds 8, 6, 4, 3, 2 by
  * mode (64, 85.33, 128, 170.67, 256). */
 double ss_efx_pitch_window(int mode);
+/* Keyboard Multi's ring carrier: the MIDI-style note frequency of the
+ * parameter, quantized to the hardware's 16-bit phase accumulator at
+ * 16 kHz. */
+double ss_efx_ring_frequency(int value);
 /* Fb P.Shifter's own feedback: the same -98..98 % law, negative for a value
  * under 64 (the loop alternates sign below 0). */
 double ss_efx_pitch_feedback_gain(int value);

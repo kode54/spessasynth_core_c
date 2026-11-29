@@ -70,6 +70,49 @@ const SS_EFXDrivePreset SS_EFX_DRIVE_ROTARY_MULTI = {
 	2, HUMANIZER_POST_GAIN, 11, 0.5, design_no_filters, NULL
 };
 
+/* The level compensation of the bass drives (BASS_DRIVE_B), and their shared
+ * post filter scale. */
+static const uint8_t BASS_OD_POST_GAIN[8] = { 79, 79, 41, 30, 25, 22, 21, 20 };
+static const uint8_t BASS_DS_POST_GAIN[5] = { 16, 16, 10, 9, 8 };
+#define BASS_POST_FILTER_GAIN ((4.0 * 127.0 / 128.0) * 0.125)
+
+static void design_bass_overdrive(SS_GSFirstOrder *pre1, SS_GSFirstOrder *pre2,
+                                  SS_GSFirstOrder *pre3, SS_GSFirstOrder *post,
+                                  SS_EFXBiquad *peak) {
+	ss_gs_fo_highpass_gain(pre1, 370.98, 1.00405);
+	ss_gs_fo_off(pre2);
+	ss_gs_fo_off(pre3);
+	ss_gs_fo_pole_zero(post, 3519.8, 370.98, 0.101215);
+	ss_efx_biquad_off(peak);
+}
+const SS_EFXDrivePreset SS_EFX_DRIVE_BASS_OVERDRIVE = {
+	(8.0 * 127.0) / 128.0, BASS_OD_POST_GAIN, 8, BASS_POST_FILTER_GAIN,
+	design_bass_overdrive, NULL
+};
+
+static void design_bass_distortion(SS_GSFirstOrder *pre1, SS_GSFirstOrder *pre2,
+                                   SS_GSFirstOrder *pre3, SS_GSFirstOrder *post,
+                                   SS_EFXBiquad *peak) {
+	ss_gs_fo_highpass_gain(pre1, 588.61, 0.991736);
+	ss_gs_fo_off(pre2);
+	ss_gs_fo_off(pre3);
+	ss_gs_fo_pole_zero(post, 1968.04, 3866.21, 2.01093);
+	ss_efx_biquad_peaking(peak, 1417.1, 1.19024, -6.0206);
+}
+/* The Distortion's low boost: a second order low pass under a wide low pass
+ * that is 3 (+9.5 dB) at DC and unity at Nyquist. */
+static void design_bass_distortion_bass(SS_EFXBiquad *pre, SS_EFXBiquad *post) {
+	const double w = ss_gs_fo_prewarp(2109.7, pre->sr);
+	ss_efx_biquad_analog(pre, 0, 0, 0.941176 * w * w, 1, w / 0.735465, w * w);
+	const double wp = ss_gs_fo_prewarp(28.1846, post->sr);
+	const double wz = ss_gs_fo_prewarp(48.8166, post->sr);
+	ss_efx_biquad_analog(post, 1, wz / 0.135549, wz * wz, 1, wp / 0.782248, wp * wp);
+}
+const SS_EFXDrivePreset SS_EFX_DRIVE_BASS_DISTORTION = {
+	32, BASS_DS_POST_GAIN, 5, BASS_POST_FILTER_GAIN,
+	design_bass_distortion, design_bass_distortion_bass
+};
+
 void ss_efx_drive_init(SS_EFXDrive *d, double sr) {
 	ss_gs_fo_init(&d->dcBlocker, sr);
 	ss_gs_fo_highpass(&d->dcBlocker, SS_GS_DC_BLOCKER_HZ);
