@@ -27,12 +27,13 @@ extern void ss_lowpass_filter_init(SS_LowpassFilter *f, uint32_t sr);
                                            bool is_in_release,
                                            double release_start_time,
                                            double start_time);*/
-/*extern void ss_modulation_envelope_recalculate(SS_ModulationEnvelope *env,
+extern void ss_modulation_envelope_recalculate(SS_ModulationEnvelope *env,
+                                               const SS_ModulationEnvelopeGens *gens,
                                                const int16_t *mod_gens,
                                                int midi_note,
                                                bool is_in_release,
                                                double release_start_time,
-                                               double start_time);*/
+                                               double start_time);
 
 /* ── Pool ────────────────────────────────────────────────────────────────── */
 
@@ -191,6 +192,7 @@ SS_Voice *ss_voice_copy(const SS_Voice *src, double current_time, int sound_bank
 	/* Re-init envelopes */
 	memset(&v->volume_env, 0, sizeof(v->volume_env));
 	memset(&v->modulation_env, 0, sizeof(v->modulation_env));
+	memset(&v->mod_env2, 0, sizeof(v->mod_env2));
 	v->volume_env.sample_rate = src->volume_env.sample_rate;
 	v->volume_env.can_end_on_silent_sustain = src->volume_env.can_end_on_silent_sustain;
 
@@ -214,7 +216,9 @@ SS_Voice *ss_voice_copy(const SS_Voice *src, double current_time, int sound_bank
 
 	ss_volume_envelope_recalculate(v, &v->volume_env, v->modulated_generators,
 	                               v->target_key, false, 0.0, current_time);
-	ss_modulation_envelope_recalculate(&v->modulation_env, v->modulated_generators,
+	ss_modulation_envelope_recalculate(&v->modulation_env, &SS_MOD_ENV_GENERATORS, v->modulated_generators,
+	                                   v->midi_note, false, 0.0, current_time);
+	ss_modulation_envelope_recalculate(&v->mod_env2, &SS_MOD_ENV_2_GENERATORS, v->modulated_generators,
 	                                   v->midi_note, false, 0.0, current_time);
 	return v;
 }

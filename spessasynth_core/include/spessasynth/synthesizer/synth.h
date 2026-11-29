@@ -161,6 +161,23 @@ typedef struct {
 	bool entered_release;
 } SS_ModulationEnvelope;
 
+/* The generator indices one modulation envelope reads. Upstream shares one
+ * ModulationEnvelope class between the SF2 modEnv and the SFe modEnv2 via an
+ * index table; this mirrors that design so the envelope code stays singular. */
+typedef struct {
+	uint8_t delay;
+	uint8_t attack;
+	uint8_t hold;
+	uint8_t decay;
+	uint8_t sustain;
+	uint8_t release;
+	uint8_t key_num_to_hold;
+	uint8_t key_num_to_decay;
+} SS_ModulationEnvelopeGens;
+
+extern const SS_ModulationEnvelopeGens SPESSASYNTH_EXPORTS SS_MOD_ENV_GENERATORS;
+extern const SS_ModulationEnvelopeGens SPESSASYNTH_EXPORTS SS_MOD_ENV_2_GENERATORS;
+
 /* ── Per-key drum parameters (XG / GS) ───────────────────────────────────── */
 
 typedef struct {
@@ -217,6 +234,7 @@ typedef struct SS_Voice {
 	SS_LowpassFilter filter;
 	SS_VolumeEnvelope volume_env;
 	SS_ModulationEnvelope modulation_env;
+	SS_ModulationEnvelope mod_env2; /* SFe second modulation envelope */
 
 	const SS_BasicPreset *preset; /* non-owning */
 

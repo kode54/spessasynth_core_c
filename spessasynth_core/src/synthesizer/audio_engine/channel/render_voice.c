@@ -42,6 +42,7 @@ extern void ss_volume_envelope_start_release(SS_Voice *v,
                                              double release_start_time,
                                              double start_time);
 extern void ss_modulation_envelope_start_release(SS_ModulationEnvelope *env,
+                                                 const SS_ModulationEnvelopeGens *gens,
                                                  const int16_t *mod_gens,
                                                  int midi_note,
                                                  double release_start_time,
@@ -175,7 +176,10 @@ bool ss_voice_render(SS_Voice *v,
 		ss_volume_envelope_start_release(v, &v->volume_env, v->modulated_generators,
 		                                 v->target_key, v->release_start_time,
 		                                 v->start_time);
-		ss_modulation_envelope_start_release(&v->modulation_env, v->modulated_generators,
+		ss_modulation_envelope_start_release(&v->modulation_env, &SS_MOD_ENV_GENERATORS, v->modulated_generators,
+		                                     v->midi_note, v->release_start_time,
+		                                     v->start_time);
+		ss_modulation_envelope_start_release(&v->mod_env2, &SS_MOD_ENV_2_GENERATORS, v->modulated_generators,
 		                                     v->midi_note, v->release_start_time,
 		                                     v->start_time);
 		if(v->sample.looping_mode == SS_LOOP_LOOP_RELEASE)
@@ -376,6 +380,15 @@ bool ss_voice_render(SS_Voice *v,
 		const double mod_env = ss_modulation_envelope_get_value(&v->modulation_env, time_now);
 		lowpass_excursion += mod_env * (double)mod_env_filter;
 		cents += mod_env * (double)mod_env_pitch;
+	}
+
+	/* Second modulation envelope (SFe) */
+	int mod_env2_pitch = v->modulated_generators[SS_GEN_MOD_ENV2_TO_PITCH];
+	int mod_env2_filter = v->modulated_generators[SS_GEN_MOD_ENV2_TO_FILTER_FC];
+	if(mod_env2_pitch || mod_env2_filter) {
+		const double mod_env2 = ss_modulation_envelope_get_value(&v->mod_env2, time_now);
+		lowpass_excursion += mod_env2 * (double)mod_env2_filter;
+		cents += mod_env2 * (double)mod_env2_pitch;
 	}
 
 	/* ── Playback rate ────────────────────────────────────────────────── */

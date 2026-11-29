@@ -15,9 +15,22 @@
 extern double ss_timecents_to_seconds(int tc);
 extern double ss_convex_attack(int index_0_to_999);
 
+const SS_ModulationEnvelopeGens SS_MOD_ENV_GENERATORS = {
+	SS_GEN_DELAY_MOD_ENV, SS_GEN_ATTACK_MOD_ENV, SS_GEN_HOLD_MOD_ENV,
+	SS_GEN_DECAY_MOD_ENV, SS_GEN_SUSTAIN_MOD_ENV, SS_GEN_RELEASE_MOD_ENV,
+	SS_GEN_KEYNUM_TO_MOD_ENV_HOLD, SS_GEN_KEYNUM_TO_MOD_ENV_DECAY
+};
+
+const SS_ModulationEnvelopeGens SS_MOD_ENV_2_GENERATORS = {
+	SS_GEN_DELAY_MOD_ENV2, SS_GEN_ATTACK_MOD_ENV2, SS_GEN_HOLD_MOD_ENV2,
+	SS_GEN_DECAY_MOD_ENV2, SS_GEN_SUSTAIN_MOD_ENV2, SS_GEN_RELEASE_MOD_ENV2,
+	SS_GEN_KEYNUM_TO_MOD_ENV2_HOLD, SS_GEN_KEYNUM_TO_MOD_ENV2_DECAY
+};
+
 double ss_modulation_envelope_get_value(const SS_ModulationEnvelope *env,
                                         double current_time);
 void ss_modulation_envelope_start_release(SS_ModulationEnvelope *env,
+                                          const SS_ModulationEnvelopeGens *gens,
                                           const int16_t *mod_gens,
                                           int midi_note,
                                           double release_start_time,
@@ -33,6 +46,7 @@ static double tc2Sec(double timecents) {
 }
 
 void ss_modulation_envelope_recalculate(SS_ModulationEnvelope *env,
+                                        const SS_ModulationEnvelopeGens *gens,
                                         const int16_t *mod_gens,
                                         int midi_note,
                                         bool is_in_release,
@@ -40,35 +54,36 @@ void ss_modulation_envelope_recalculate(SS_ModulationEnvelope *env,
                                         double start_time) {
 	env->entered_release = false;
 
-	env->sustain_level = 1.0f - (float)mod_gens[SS_GEN_SUSTAIN_MOD_ENV] / 1000.0f;
+	env->sustain_level = 1.0f - (float)mod_gens[gens->sustain] / 1000.0f;
 	if(env->sustain_level < 0.0f) env->sustain_level = 0.0f;
 	if(env->sustain_level > 1.0f) env->sustain_level = 1.0f;
 
-	env->attack_duration = tc2Sec(mod_gens[SS_GEN_ATTACK_MOD_ENV]);
+	env->attack_duration = tc2Sec(mod_gens[gens->attack]);
 
-	int decay_key_exc = (60 - midi_note) * mod_gens[SS_GEN_KEYNUM_TO_MOD_ENV_DECAY];
-	double decay_time = tc2Sec((double)(mod_gens[SS_GEN_DECAY_MOD_ENV] + decay_key_exc));
+	int decay_key_exc = (60 - midi_note) * mod_gens[gens->key_num_to_decay];
+	double decay_time = tc2Sec((double)(mod_gens[gens->decay] + decay_key_exc));
 	env->decay_duration = decay_time * (1.0f - env->sustain_level);
 
-	int hold_key_exc = (60 - midi_note) * mod_gens[SS_GEN_KEYNUM_TO_MOD_ENV_HOLD];
-	env->hold_duration = tc2Sec((double)(hold_key_exc + mod_gens[SS_GEN_HOLD_MOD_ENV]));
+	int hold_key_exc = (60 - midi_note) * mod_gens[gens->key_num_to_hold];
+	env->hold_duration = tc2Sec((double)(hold_key_exc + mod_gens[gens->hold]));
 
-	int rel_tc = mod_gens[SS_GEN_RELEASE_MOD_ENV];
+	int rel_tc = mod_gens[gens->release];
 	if(rel_tc < -7200) rel_tc = -7200;
 	const double rel_time = tc2Sec((double)rel_tc);
 	env->release_duration = rel_time * env->release_start_level;
 
-	env->delay_end = start_time + tc2Sec(mod_gens[SS_GEN_DELAY_MOD_ENV]);
+	env->delay_end = start_time + tc2Sec(mod_gens[gens->delay]);
 	env->attack_end = env->delay_end + env->attack_duration;
 	env->hold_end = env->attack_end + env->hold_duration;
 	env->decay_end = env->hold_end + env->decay_duration;
 
 	if(is_in_release) {
-		ss_modulation_envelope_start_release(env, mod_gens, midi_note, release_start_time, start_time);
+		ss_modulation_envelope_start_release(env, gens, mod_gens, midi_note, release_start_time, start_time);
 	}
 }
 
 void ss_modulation_envelope_start_release(SS_ModulationEnvelope *env,
+                                          const SS_ModulationEnvelopeGens *gens,
                                           const int16_t *mod_gens,
                                           int midi_note,
                                           double release_start_time,
@@ -78,7 +93,7 @@ void ss_modulation_envelope_start_release(SS_ModulationEnvelope *env,
 	env->entered_release = true;
 
 	/* Min is set to -7200 to prevent lowpass clicks */
-	double releasecents = mod_gens[SS_GEN_RELEASE_MOD_ENV];
+	double releasecents = mod_gens[gens->release];
 	if(releasecents < -7200.0) releasecents = -7200.0;
 	const double release_time = tc2Sec(releasecents);
 

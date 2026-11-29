@@ -30,6 +30,7 @@ extern void ss_volume_envelope_recalculate(SS_Voice *v,
                                            double release_start_time,
                                            double start_time);
 extern void ss_modulation_envelope_recalculate(SS_ModulationEnvelope *env,
+                                               const SS_ModulationEnvelopeGens *gens,
                                                const int16_t *mod_gens,
                                                int midi_note,
                                                bool is_in_release,
@@ -462,7 +463,8 @@ void ss_channel_note_on_ex(SS_MIDIChannel *ch, int note, int vel, double time, b
 
 		/* Recalculate the envelopes */
 		ss_volume_envelope_recalculate(voice, &voice->volume_env, voice->modulated_generators, voice->target_key, voice->is_in_release, voice->release_start_time, time);
-		ss_modulation_envelope_recalculate(&voice->modulation_env, voice->modulated_generators, voice->target_key, voice->is_in_release, voice->release_start_time, time);
+		ss_modulation_envelope_recalculate(&voice->modulation_env, &SS_MOD_ENV_GENERATORS, voice->modulated_generators, voice->target_key, voice->is_in_release, voice->release_start_time, time);
+		ss_modulation_envelope_recalculate(&voice->mod_env2, &SS_MOD_ENV_2_GENERATORS, voice->modulated_generators, voice->target_key, voice->is_in_release, voice->release_start_time, time);
 
 		/* Calculate LFO start times */
 		voice->vib_lfo_start_time = time + ss_timecents_to_seconds(voice->modulated_generators[SS_GEN_DELAY_VIB_LFO]);
