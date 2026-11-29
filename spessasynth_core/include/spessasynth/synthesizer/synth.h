@@ -98,12 +98,13 @@ typedef struct {
 } SS_LowpassFilter;
 
 void SPESSASYNTH_EXPORTS ss_lowpass_filter_init(SS_LowpassFilter *f, uint32_t sample_rate);
-/* Gates the samples in buffer by the ramping gain.  With accum non-NULL the
- * gated audio is added to it instead of rewriting buffer, so a voice can be
- * summed into a channel's mono voice-send group without a float32 round trip. */
+/* Gates the samples in buffer by the ramping gain and adds the gated audio to
+ * accum, so a voice can be summed into a channel's mono voice-send group.
+ * Upstream 4.4 keeps the whole voice chain in float64: the interpolated sample
+ * is never rounded to float32 before the filter and gain. */
 void SPESSASYNTH_EXPORTS ss_lowpass_filter_apply(SS_LowpassFilter *f,
                                                  const int16_t *modulated_generators,
-                                                 float *buffer, double *accum, int count,
+                                                 const double *buffer, double *accum, int count,
                                                  double fc_excursion, double smoothing,
                                                  double gain, double gain_inc);
 
@@ -921,7 +922,7 @@ typedef struct SS_Processor {
 	float xg_dry_right[SS_MAX_SOUND_CHUNK];
 	bool xg_variation_insertion; /* variation connection: true insertion, false system */
 
-	float mix_buffer[SS_MAX_SOUND_CHUNK];
+	double mix_buffer[SS_MAX_SOUND_CHUNK];
 
 	/* Voice-send groups for the channel that is rendering: reused per channel,
 	 * each one emptied when it is mixed, so they are all silent between

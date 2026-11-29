@@ -15,7 +15,7 @@
 
 /* ── Nearest-neighbor ────────────────────────────────────────────────────── */
 
-static bool get_sample_nearest(SS_Voice *v, float *out, int count, double step) {
+static bool get_sample_nearest(SS_Voice *v, double *out, int count, double step) {
 	SS_AudioSample *s = &v->sample;
 	double cur = s->cursor;
 	const float *data = s->sample_data;
@@ -36,7 +36,7 @@ static bool get_sample_nearest(SS_Voice *v, float *out, int count, double step) 
 		for(int i = 0; i < count; i++) {
 			int floor_i = (int)cur;
 			if(floor_i >= (int)s->end) {
-				memset(out + i, 0, (count - i) * sizeof(float));
+				memset(out + i, 0, (count - i) * sizeof(double));
 				return false;
 			}
 			out[i] = data[floor_i];
@@ -50,7 +50,7 @@ static bool get_sample_nearest(SS_Voice *v, float *out, int count, double step) 
 
 /* ── Linear interpolation ────────────────────────────────────────────────── */
 
-static bool get_sample_linear(SS_Voice *v, float *out, int count, double step) {
+static bool get_sample_linear(SS_Voice *v, double *out, int count, double step) {
 	SS_AudioSample *s = &v->sample;
 	double cur = s->cursor;
 	const float *data = s->sample_data;
@@ -69,7 +69,7 @@ static bool get_sample_linear(SS_Voice *v, float *out, int count, double step) {
 			const double frac = cur - (double)floor_i;
 			const double lo = data[floor_i];
 			const double hi = data[ceil_i];
-			out[i] = (float)(lo + (hi - lo) * frac);
+			out[i] = lo + (hi - lo) * frac;
 			cur += step;
 		}
 	} else {
@@ -77,13 +77,13 @@ static bool get_sample_linear(SS_Voice *v, float *out, int count, double step) {
 			int floor_i = (int)cur;
 			int ceil_i = floor_i + 1;
 			if(ceil_i >= (int)s->end) {
-				memset(out + i, 0, (count - i) * sizeof(float));
+				memset(out + i, 0, (count - i) * sizeof(double));
 				return false;
 			}
 			const double frac = cur - (double)floor_i;
 			const double lo = data[floor_i];
 			const double hi = data[ceil_i];
-			out[i] = (float)(lo + (hi - lo) * frac);
+			out[i] = lo + (hi - lo) * frac;
 			cur += step;
 		}
 	}
@@ -94,7 +94,7 @@ static bool get_sample_linear(SS_Voice *v, float *out, int count, double step) {
 
 /* ── Hermite interpolation ───────────────────────────────────────────────── */
 
-static bool get_sample_hermite(SS_Voice *v, float *out, int count, double step) {
+static bool get_sample_hermite(SS_Voice *v, double *out, int count, double step) {
 	SS_AudioSample *s = &v->sample;
 	double cur = s->cursor;
 	const float *data = s->sample_data;
@@ -135,7 +135,7 @@ static bool get_sample_hermite(SS_Voice *v, float *out, int count, double step) 
 			const double w = c + vv;
 			const double a = w + vv + (x2 - x0) * 0.5;
 			const double b = w + a;
-			out[i] = (float)(((a * t - b) * t + c) * t + x0);
+			out[i] = ((a * t - b) * t + c) * t + x0;
 			cur += step;
 		}
 	} else {
@@ -145,7 +145,7 @@ static bool get_sample_hermite(SS_Voice *v, float *out, int count, double step) 
 			/* Upstream ends only when the next point is out of range; the
 			 * window's outer points duplicate the edges instead. */
 			if(y0 + 1 >= end) {
-				memset(out + i, 0, (count - i) * sizeof(float));
+				memset(out + i, 0, (count - i) * sizeof(double));
 				return false;
 			}
 			const double t = cur - (double)y0;
@@ -158,7 +158,7 @@ static bool get_sample_hermite(SS_Voice *v, float *out, int count, double step) 
 			const double w = c + vv;
 			const double a = w + vv + (x2 - x0) * 0.5;
 			const double b = w + a;
-			out[i] = (float)(((a * t - b) * t + c) * t + x0);
+			out[i] = ((a * t - b) * t + c) * t + x0;
 			cur += step;
 		}
 	}
@@ -271,7 +271,7 @@ static inline void sinc_span(double step, double *scale_out, int *half_out) {
 
 /* loop_length of zero means the sample is not looping, and indices clamp to
  * the buffer instead of wrapping. */
-static float itpSinc(const float *buf, double pos, double step,
+static double itpSinc(const float *buf, double pos, double step,
                      size_t loop_start, size_t loop_end, size_t loop_length,
                      size_t buffer_length, bool has_looped) {
 	const double base_f = floor(pos);
@@ -310,10 +310,10 @@ static float itpSinc(const float *buf, double pos, double step,
 	}
 	/* Normalised by the weights actually summed, so every fractional position
 	 * has unity DC gain even where the window is truncated at an edge. */
-	return density > 0.0 ? (float)(sum / density) : 0.0f;
+	return density > 0.0 ? sum / density : 0.0;
 }
 
-static bool get_sample_sinc(SS_Voice *v, float *out, int count, double step) {
+static bool get_sample_sinc(SS_Voice *v, double *out, int count, double step) {
 	SS_AudioSample *s = &v->sample;
 	double cur = s->cursor;
 	const float *data = s->sample_data;
@@ -333,7 +333,7 @@ static bool get_sample_sinc(SS_Voice *v, float *out, int count, double step) {
 	} else {
 		for(int i = 0; i < count; i++) {
 			if(cur >= (double)s->end) {
-				memset(out + i, 0, (count - i) * sizeof(float));
+				memset(out + i, 0, (count - i) * sizeof(double));
 				return false;
 			}
 			out[i] = itpSinc(data, cur, step, 0, 0, 0, s->sample_data_len, false);
@@ -347,7 +347,7 @@ static bool get_sample_sinc(SS_Voice *v, float *out, int count, double step) {
 
 /* ── Public dispatch ─────────────────────────────────────────────────────── */
 
-bool ss_wavetable_get_sample(SS_Voice *v, float *out, int count,
+bool ss_wavetable_get_sample(SS_Voice *v, double *out, int count,
                              SS_InterpolationType interp) {
 	double step = v->current_tuning_calculated * (double)v->sample.playback_step;
 

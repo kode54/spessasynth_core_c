@@ -31,7 +31,7 @@ extern float ss_panTableLeft[PAN_RESOLUTION + 1];
 extern float ss_panTableRight[PAN_RESOLUTION + 1];
 
 extern void ss_channel_remove_finished_voices(SS_MIDIChannel *ch);
-extern bool ss_wavetable_get_sample(SS_Voice *v, float *out, int count,
+extern bool ss_wavetable_get_sample(SS_Voice *v, double *out, int count,
                                     SS_InterpolationType interp);
 extern bool ss_volume_envelope_process(SS_VolumeEnvelope *env,
                                        int count, double gain_target);
@@ -408,14 +408,14 @@ bool ss_voice_render(SS_Voice *v,
 
 	/* ── SYNTHESIS ───────────────────────────────────────────────────── */
 	bool owned_buf;
-	float *buf;
+	double *buf;
 
 	if(ch && ch->synth) {
 		buf = &ch->synth->mix_buffer[0];
-		memset(buf, 0, sizeof(float) * SS_MAX_SOUND_CHUNK);
+		memset(buf, 0, sizeof(double) * SS_MAX_SOUND_CHUNK);
 		owned_buf = false;
 	} else {
-		buf = (float *)calloc((size_t)sample_count, sizeof(float));
+		buf = (double *)calloc((size_t)sample_count, sizeof(double));
 		if(!buf) {
 			v->is_active = false;
 			return false;
