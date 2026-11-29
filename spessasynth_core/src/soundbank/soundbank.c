@@ -602,10 +602,12 @@ bool ss_modulator_is_identical(const SS_Modulator *a, const SS_Modulator *b) {
 	       curves_identical(a->amount_curve, b->amount_curve);
 }
 
-/* Preset modulators that target an instrument-only generator are ignored, so
- * they supersede nothing (upstream appliesToPreset / INSTRUMENT_ONLY_GENERATORS). */
-static bool modulator_applies_to_preset(uint16_t dest) {
-	switch(dest) {
+/* Generators that are only valid at the instrument level: SF2 2.04 §8.1.2
+ * says preset zones must ignore them, and upstream carries one
+ * INSTRUMENT_ONLY_GENERATORS set used both for preset-zone generators and
+ * for preset modulators targeting them (appliesToPreset). */
+static bool generator_is_instrument_only(uint16_t type) {
+	switch(type) {
 		case SS_GEN_START_ADDRS_OFFSET: case SS_GEN_END_ADDR_OFFSET:
 		case SS_GEN_STARTLOOP_ADDRS_OFFSET: case SS_GEN_ENDLOOP_ADDRS_OFFSET:
 		case SS_GEN_START_ADDRS_COARSE_OFFSET: case SS_GEN_END_ADDRS_COARSE_OFFSET:
@@ -614,10 +616,16 @@ static bool modulator_applies_to_preset(uint16_t dest) {
 		case SS_GEN_EXCLUSIVE_CLASS: case SS_GEN_OVERRIDING_ROOT_KEY:
 		case SS_GEN_FILTER_TYPE: case SS_GEN_MOD_LFO_WAVEFORM:
 		case SS_GEN_VIB_LFO_WAVEFORM: case SS_GEN_IGNORE_NOTE_OFF:
-			return false;
-		default:
 			return true;
+		default:
+			return false;
 	}
+}
+
+/* Preset modulators that target an instrument-only generator are ignored,
+ * so they supersede nothing (upstream appliesToPreset). */
+static bool modulator_applies_to_preset(uint16_t dest) {
+	return !generator_is_instrument_only(dest);
 }
 
 /* Of two identical modulators in a list the latter wins: drop every modulator
@@ -681,17 +689,19 @@ size_t ss_preset_get_synthesis_data(const SS_BasicPreset *preset,
 		if(!inst) continue;
 
 		/* Preset generator offsets: zero-based, type-indexed.
-		 * Global zone sets first; local zone overrides (later write wins). */
+		 * Global zone sets first; local zone overrides (later write wins).
+		 * Instrument-only generators are ignored at the preset level
+		 * (upstream getVoiceParameters skips INSTRUMENT_ONLY_GENERATORS). */
 		int16_t preset_gens[SS_GEN_COUNT];
 		memset(preset_gens, 0, sizeof(preset_gens));
 		for(size_t g = 0; g < preset->global_zone.gen_count; g++) {
 			SS_GeneratorType t = preset->global_zone.generators[g].type;
-			if(t >= 0 && t < SS_GEN_COUNT)
+			if(t >= 0 && t < SS_GEN_COUNT && !generator_is_instrument_only(t))
 				preset_gens[t] = preset->global_zone.generators[g].value;
 		}
 		for(size_t g = 0; g < pz->base.gen_count; g++) {
 			SS_GeneratorType t = pz->base.generators[g].type;
-			if(t >= 0 && t < SS_GEN_COUNT)
+			if(t >= 0 && t < SS_GEN_COUNT && !generator_is_instrument_only(t))
 				preset_gens[t] = pz->base.generators[g].value;
 		}
 
