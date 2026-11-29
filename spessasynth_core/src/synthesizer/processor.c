@@ -628,12 +628,15 @@ static void ss_processor_render_xg(SS_Processor *proc,
 	 * the voice renderer accumulates the stereo XG sends. */
 	for(int i = 0; i < proc->channel_count; i++) {
 		SS_MIDIChannel *ch = proc->midi_channels[i];
-		if(!ch || ch->system_params.is_muted || ch->voice_count == 0) continue;
+		if(!ch) continue;
 		/* The variation insertion part is rendered once below (its output is
 		 * replaced by the effect), not mixed dry here. */
 		if(fx && proc->xg_variation_insertion && i == proc->xg_variation->part_number)
 			continue;
 
+		/* Upstream runs processXGInsertion every quantum regardless of voice
+		 * state (synthesizer/processor.ts): a silent part still feeds zeros,
+		 * keeping the effect's phase, fade state and feedback tails alive. */
 		if(fx && ch->midi_params.xg_insertion_assigned &&
 		   ch->midi_params.xg_insertion_number >= 0 &&
 		   ch->midi_params.xg_insertion_number < SS_XG_INSERTION_COUNT) {
@@ -645,14 +648,19 @@ static void ss_processor_render_xg(SS_Processor *proc,
 			if(ins->processor)
 				ins->processor->process(ins->processor, proc->insertion_left, proc->insertion_right,
 				                        ins->output_left, ins->output_right, n, true);
-			/* Insertion output mixes straight to the output (dry/wet honored
-			 * by the processor). */
+			/* Insertion output mixes straight to the output through the
+			 * channel mix path, which applies the XG dry level (upstream
+			 * "Mix channel data" dryLevel/127 branch). Sends below use the
+			 * unscaled wet, matching upstream. */
+			const double gain = proc->xg_variation_insertion
+			                    ? 1.0 : ch->midi_params.dry_level / 127.0;
 			for(int j = 0; j < n; j++) {
-				out_left[j] += ins->output_left[j];
-				out_right[j] += ins->output_right[j];
+				out_left[j] += (float)(ins->output_left[j] * gain);
+				out_right[j] += (float)(ins->output_right[j] * gain);
 			}
 			xg_route_insertion_sends(proc, ch, ins->output_left, ins->output_right, n);
 		} else {
+			if(ch->system_params.is_muted || ch->voice_count == 0) continue;
 			memset(proc->xg_dry_left, 0, sizeof(float) * n);
 			memset(proc->xg_dry_right, 0, sizeof(float) * n);
 			ss_channel_render(ch, time_now, proc->xg_dry_left, proc->xg_dry_right,
