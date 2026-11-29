@@ -69,6 +69,31 @@ double ss_efx_reverb_time(int value) {
 	return floor((0x5f00 * (double)value) / 127.0) / 32768.0;
 }
 
+/* The pitch shifters' fine column is clamped to -100..100 cents, the total
+ * cents to -2400..1200 (a coarse at either end of its 40-76 range). */
+double ss_efx_pitch_ratio(int coarse, int fine) {
+	if(fine < 14) fine = 14;
+	if(fine > 114) fine = 114;
+	double cents = (double)(coarse - 64) * 100.0 + (double)(fine - 64) * 2.0;
+	if(cents < -2400) cents = -2400;
+	if(cents > 1200) cents = 1200;
+	return pow(2.0, cents / 1200.0);
+}
+
+/* The window's speed by mode, in 32 kHz samples per 64 ms. */
+static const int PITCH_SPEEDS[5] = { 8, 6, 4, 3, 2 };
+double ss_efx_pitch_window(int mode) {
+	if(mode < 0) mode = 0;
+	if(mode > 4) mode = 4;
+	return (64.0 * 8.0) / (double)PITCH_SPEEDS[mode];
+}
+
+/* Fb P.Shifter's feedback: the same percent law as the delays' (feedbackGain),
+ * which the header already spells out for the delays' positive loop. */
+double ss_efx_pitch_feedback_gain(int value) {
+	return ss_efx_feedback_gain(value);
+}
+
 /* The acceleration words: the slew step per 32 kHz sample over 2^18, in 16
  * groups of 8 values.  The Accl column only displays these (it is not even
  * monotonic in them). */

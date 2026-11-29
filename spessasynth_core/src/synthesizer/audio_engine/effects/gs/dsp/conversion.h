@@ -39,6 +39,15 @@ double ss_efx_hf_damp(int value);
 /* The Reverb's time: the gain of each pass through a tank, linear from 0 to
  * 0.742 (no conversion table column). */
 double ss_efx_reverb_time(int value);
+/* The pitch shifters: coarse (40-76 semitones over 64) plus fine (14-114 in
+ * 2 cent steps) as a ratio, with the cents clamped to -2400..1200. */
+double ss_efx_pitch_ratio(int coarse, int fine);
+/* The pitch shifter's window in ms: 512 / speed, the speeds 8, 6, 4, 3, 2 by
+ * mode (64, 85.33, 128, 170.67, 256). */
+double ss_efx_pitch_window(int mode);
+/* Fb P.Shifter's own feedback: the same -98..98 % law, negative for a value
+ * under 64 (the loop alternates sign below 0). */
+double ss_efx_pitch_feedback_gain(int value);
 /* The Azim column: the 3D azimuth, L180 (-180) to R168 in 12 degree steps. */
 double ss_efx_azimuth(int value);
 /* Time Ctrl Delay's acceleration: the time constant of its delay's slew
