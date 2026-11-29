@@ -230,7 +230,7 @@ void ss_channel_reset_internal(SS_MIDIChannel *ch) {
 		ss_insertion_free(proc->insertion);
 		proc->insertion = ss_insertion_create(0x0000, proc->sample_rate, SS_MAX_SOUND_CHUNK);
 		if(proc->insertion) {
-			proc->insertion->send_level_to_reverb = (40.0f / 127.0f) * EFX_SENDS_GAIN_CORRECTION;
+			proc->insertion->send_level_to_reverb = (40.0 / 128.0) * EFX_SENDS_GAIN_CORRECTION;
 			proc->insertion->send_level_to_chorus = 0.0f;
 			proc->insertion->send_level_to_delay = 0.0f;
 		}

@@ -194,7 +194,7 @@ static void aw_free(SS_InsertionProcessor *self) {
 
 void ss_auto_wah_init(SS_AutoWahFX *e, uint32_t type, uint32_t sample_rate, bool owned) {
 	e->base.type = type;
-	e->base.send_level_to_reverb = owned ? 40.0 / 127.0 : 0.0;
+	e->base.send_level_to_reverb = owned ? 40.0 / 128.0 * 2.0 : 0.0;
 	e->base.send_level_to_chorus = 0;
 	e->base.send_level_to_delay = 0;
 	e->base.process = ss_auto_wah_process;

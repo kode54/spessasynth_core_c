@@ -518,8 +518,11 @@ static void ss_processor_render_internal(SS_Processor *proc,
 		if(proc->system_params.effects_enabled && ch->midi_params.efx_assign &&
 		   proc->insertion_active) {
 			/* Route this channel's mix bus into the insertion input buffers.
-			 * Skip reverb/chorus/delay sends: the insertion processor handles them. */
-			ss_channel_render(ch, time_now, NULL, NULL, NULL, sample_count);
+			 * The per-group effect sends still go to the system effect inputs:
+			 * upstream's mixVoiceSendBuffer adds them unconditionally; the EFX
+			 * unit's own wet sends (insertion process) are a separate, additive
+			 * contribution. */
+			ss_channel_render(ch, time_now, rvb, chr, dly, sample_count);
 			for(uint32_t j = 0; j < sample_count; j++) {
 				proc->insertion_left[j] = (float)((double)proc->insertion_left[j] + ch->output_left[j]);
 				proc->insertion_right[j] = (float)((double)proc->insertion_right[j] + ch->output_right[j]);
@@ -1268,7 +1271,7 @@ void ss_processor_system_reset_to(SS_Processor *proc, SS_MIDISystem system) {
 		ss_insertion_free(proc->insertion);
 		proc->insertion = ss_insertion_create(0x0000, proc->sample_rate, SS_MAX_SOUND_CHUNK);
 		if(proc->insertion) {
-			proc->insertion->send_level_to_reverb = (40.0f / 127.0f) * EFX_SENDS_GAIN_CORRECTION;
+			proc->insertion->send_level_to_reverb = (40.0 / 128.0) * EFX_SENDS_GAIN_CORRECTION;
 			proc->insertion->send_level_to_chorus = 0.0f;
 			proc->insertion->send_level_to_delay = 0.0f;
 		}

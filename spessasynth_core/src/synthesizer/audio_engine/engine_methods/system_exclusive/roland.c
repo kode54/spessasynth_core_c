@@ -320,7 +320,9 @@ void ss_sysex_roland(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 							return;
 						} else if(a3 >= 0x17 && a3 <= 0x19) {
 							if(proc->insertion) {
-								const float valueNormalized = ((float)data / 127.0f) * EFX_SENDS_GAIN_CORRECTION;
+								/* Upstream keeps the raw 0-127 level and normalizes as
+								 * (level/128)*correction in process(), not /127. */
+								const double valueNormalized = ((double)data / 128.0) * EFX_SENDS_GAIN_CORRECTION;
 								if(a3 == 0x17)
 									proc->insertion->send_level_to_reverb = valueNormalized;
 								else if(a3 == 0x18)
@@ -371,7 +373,7 @@ void ss_sysex_roland(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 								 * rotors at the speed those offsets select. */
 								ss_processor_apply_efx_control(proc);
 								proc->insertion->reset(proc->insertion);
-								proc->insertion->send_level_to_reverb = (40.0f / 127.0f) * EFX_SENDS_GAIN_CORRECTION;
+								proc->insertion->send_level_to_reverb = (40.0 / 128.0) * EFX_SENDS_GAIN_CORRECTION;
 								proc->insertion->send_level_to_chorus = 0.0f;
 								proc->insertion->send_level_to_delay = 0.0f;
 							}

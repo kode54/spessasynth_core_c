@@ -137,7 +137,7 @@ SS_InsertionProcessor *ss_insertion_ph_auto_wah_create(uint32_t type, uint32_t s
 	e->buf_size = max_buf_size;
 
 	e->base.type = type;
-	e->base.send_level_to_reverb = 40.0 / 127.0;
+	e->base.send_level_to_reverb = 40.0 / 128.0 * 2.0;
 	e->base.send_level_to_chorus = 0;
 	e->base.send_level_to_delay = 0;
 	e->base.process = phaw_process;
