@@ -116,19 +116,19 @@ static void resolve_base_generators(const SS_Voice *v, const SS_MIDIChannel *ch,
 }
 
 /* The final value of a generator after its modulators (SFe 4.0 §7.1):
- * sampleModes truncates and any value outside 0..4 becomes 0; initialFilterFc
- * is left unclamped (only the final cutoff is limited); everything else clamps
- * to its own limits. The result truncates into the int16 slot. */
+ * sampleModes truncates and any value outside 0..4 becomes 0; every other
+ * generator saturates at its limits (applied instantly to prevent -32k
+ * overflow, cf. gm.dls polysynth). The result truncates into the int16 slot.
+ * Matches upstream v4.4.13, which reverted the unclamped-initialFilterFc
+ * experiment from the pre-release WIP branch. */
 static int16_t final_generator_value(int gen, double sum) {
 	if(gen == SS_GEN_SAMPLE_MODES) {
 		int mode = (int)sum; /* trunc toward zero */
 		return (int16_t)((mode >= 0 && mode <= 4) ? mode : 0);
 	}
-	if(gen != SS_GEN_INITIAL_FILTER_FC) {
-		const SS_GeneratorLimit *lim = &SS_GENERATOR_LIMITS[gen];
-		if(sum > (double)lim->max) sum = (double)lim->max;
-		if(sum < (double)lim->min) sum = (double)lim->min;
-	}
+	const SS_GeneratorLimit *lim = &SS_GENERATOR_LIMITS[gen];
+	if(sum > (double)lim->max) sum = (double)lim->max;
+	if(sum < (double)lim->min) sum = (double)lim->min;
 	return store_int16(sum);
 }
 
