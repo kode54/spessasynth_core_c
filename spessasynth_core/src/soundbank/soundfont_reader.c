@@ -163,8 +163,11 @@ static SS_Modulator read_modulator(SS_File *file, bool is_sfe,
 
 	/* SF2 compatibility (sf2_compatibility.ts): the bank model uses full
 	 * 0-1000 sends and RPN-5-following vibrato, so scale the file's
-	 * default-form modulators to match (and dedup against the defaults). */
-	if(m.transform_type == 0 && m.amount_source_enum == 0x0 &&
+	 * default-form modulators to match (and dedup against the defaults).
+	 * These conversions apply only to plain SF2 banks: SFe ("sfen") banks
+	 * already store full-scale sends and RPN-5-following vibrato, and
+	 * converting them inflates sends x5 and modwheel depth x32. */
+	if(!is_sfe && m.transform_type == 0 && m.amount_source_enum == 0x0 &&
 	   ((m.source_enum == 0x00db && m.dest_enum == SS_GEN_REVERB_EFFECTS_SEND) ||
 	    (m.source_enum == 0x00dd && m.dest_enum == SS_GEN_CHORUS_EFFECTS_SEND))) {
 		/* fromSF2SendAmount: amount * 5, clamped to [-32768, 1000]. */
@@ -173,7 +176,7 @@ static SS_Modulator read_modulator(SS_File *file, bool is_sfe,
 		if(a < -32768.0) a = -32768.0;
 		m.transform_amount = a;
 	}
-	if(is_cc && idx == SS_MIDCON_MODULATION_WHEEL && m.amount_source_enum == 0x0 &&
+	if(!is_sfe && is_cc && idx == SS_MIDCON_MODULATION_WHEEL && m.amount_source_enum == 0x0 &&
 	   (m.dest_enum == SS_GEN_MOD_LFO_TO_PITCH || m.dest_enum == SS_GEN_VIB_LFO_TO_PITCH) &&
 	   m.transform_amount >= -1023 && m.transform_amount <= 1023) {
 		/* followModulationDepth: amount * 32, secondary = modulationDepthRange. */
