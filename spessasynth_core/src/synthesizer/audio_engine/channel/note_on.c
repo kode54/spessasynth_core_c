@@ -391,8 +391,10 @@ void ss_channel_note_on_ex(SS_MIDIChannel *ch, int note, int vel, double time, b
 			audio.end = (end_frame > 0) ? (size_t)end_frame : 0;
 		}
 		audio.looping_mode = (SS_SampleLoopingMode)generators[SS_GEN_SAMPLE_MODES];
+		audio.turn = SS_ALTERNATING_OFF;
 		audio.is_looping = (audio.looping_mode == SS_LOOP_LOOP ||
-		                    audio.looping_mode == SS_LOOP_LOOP_RELEASE);
+		                    audio.looping_mode == SS_LOOP_LOOP_RELEASE ||
+		                    audio.looping_mode == SS_LOOP_ALTERNATING);
 		/* audio.has_looped = false; */
 
 		/* Playback step */
@@ -518,11 +520,24 @@ void ss_channel_note_on_ex(SS_MIDIChannel *ch, int note, int vel, double time, b
 		/* Don't disable on release mode. Testcase:
 		 * https://github.com/spessasus/SpessaSynth/issues/174
 		 */
-		(voice->sample.looping_mode == SS_LOOP_LOOP || voice->sample.looping_mode == SS_LOOP_LOOP_RELEASE)) {
+		(voice->sample.looping_mode == SS_LOOP_LOOP || voice->sample.looping_mode == SS_LOOP_LOOP_RELEASE ||
+		 voice->sample.looping_mode == SS_LOOP_ALTERNATING)) {
 			voice->sample.looping_mode = SS_LOOP_NONE;
 		}
+		/* An alternating loop plays as a forward loop through the turn and back,
+		 * without repeating the turn points. One point long, it is the same as a
+		 * forward loop. The doubled loop_end is virtual: indices past the turn
+		 * read their reflection (see wavetable_oscillator.c). */
+		voice->sample.turn = SS_ALTERNATING_OFF;
+		if(voice->sample.looping_mode == SS_LOOP_ALTERNATING &&
+		   voice->sample.loop_end > voice->sample.loop_start + 1) {
+			const size_t loop_len = voice->sample.loop_end - voice->sample.loop_start;
+			voice->sample.turn = (int)(voice->sample.loop_end - 1);
+			voice->sample.loop_end = voice->sample.loop_start + (loop_len - 1) * 2;
+		}
 		voice->sample.is_looping = (voice->sample.looping_mode == SS_LOOP_LOOP ||
-		                            voice->sample.looping_mode == SS_LOOP_LOOP_RELEASE);
+		                            voice->sample.looping_mode == SS_LOOP_LOOP_RELEASE ||
+		                            voice->sample.looping_mode == SS_LOOP_ALTERNATING);
 		voice->sample.has_looped = false;
 
 		voice->note_id = note_id;

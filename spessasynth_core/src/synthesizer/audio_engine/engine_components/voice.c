@@ -135,7 +135,8 @@ SS_Voice *ss_voice_create(SS_Processor *proc,
 		 * Don't disable on release mode. Testcase:
 		 * https://github.com/spessasus/SpessaSynth/issues/174
 		 */
-		if(v->sample.looping_mode == SS_LOOP_LOOP || v->sample.looping_mode == SS_LOOP_LOOP_RELEASE) {
+		if(v->sample.looping_mode == SS_LOOP_LOOP || v->sample.looping_mode == SS_LOOP_LOOP_RELEASE ||
+		   v->sample.looping_mode == SS_LOOP_ALTERNATING) {
 			v->sample.looping_mode = SS_LOOP_NONE;
 			v->sample.is_looping = false;
 		}

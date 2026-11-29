@@ -53,8 +53,15 @@ typedef enum {
 	SS_LOOP_NONE = 0,
 	SS_LOOP_LOOP = 1,
 	SS_LOOP_START_RELEASE = 2, /* unofficial polyphone 2.4 */
-	SS_LOOP_LOOP_RELEASE = 3 /* loop, then play to end on release */
+	SS_LOOP_LOOP_RELEASE = 3, /* loop, then play to end on release */
+	SS_LOOP_ALTERNATING = 4 /* ping-pong loop: forward to the turn point and back */
 } SS_SampleLoopingMode;
+
+/* The turn point of an oscillator without an alternating loop, above any sample
+ * index (upstream wavetable_oscillator.ts ALTERNATING_OFF). An alternating loop
+ * is played as a forward loop twice as long (minus the two turn points); every
+ * index above the turn reads its reflection, 2 * turn - index. */
+#define SS_ALTERNATING_OFF 0x3fffffff
 
 /* ── AudioSample (wavetable oscillator state) ────────────────────────────── */
 
@@ -66,6 +73,10 @@ typedef struct {
 	int root_key;
 	size_t loop_start;
 	size_t loop_end;
+	/* For mode 4, loop_end is virtual (doubled) and indices past turn (the
+	 * physical loop end minus one) read their reflection. SS_ALTERNATING_OFF
+	 * otherwise. */
+	int turn;
 	size_t end; /* last valid sample index */
 	SS_SampleLoopingMode looping_mode;
 	bool is_looping;

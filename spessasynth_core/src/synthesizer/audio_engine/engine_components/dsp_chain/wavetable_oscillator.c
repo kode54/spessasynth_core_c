@@ -20,6 +20,7 @@ static bool get_sample_nearest(SS_Voice *v, double *out, int count, double step)
 	double cur = s->cursor;
 	const float *data = s->sample_data;
 	bool has_looped = s->has_looped;
+	const int turn = s->turn;
 
 	if(s->is_looping) {
 		double loop_len = (double)(s->loop_end - s->loop_start);
@@ -29,6 +30,8 @@ static bool get_sample_nearest(SS_Voice *v, double *out, int count, double step)
 				has_looped = true;
 			}
 			int floor_i = (int)cur;
+			/* Alternating loop: on the way back, read the reflection. */
+			if(floor_i > turn) floor_i = 2 * turn - floor_i;
 			out[i] = data[floor_i];
 			cur += step;
 		}
@@ -55,6 +58,7 @@ static bool get_sample_linear(SS_Voice *v, double *out, int count, double step) 
 	double cur = s->cursor;
 	const float *data = s->sample_data;
 	bool has_looped = s->has_looped;
+	const int turn = s->turn;
 
 	if(s->is_looping) {
 		double loop_len = (double)(s->loop_end - s->loop_start);
@@ -67,6 +71,10 @@ static bool get_sample_linear(SS_Voice *v, double *out, int count, double step) 
 			int ceil_i = floor_i + 1;
 			while(ceil_i >= (int)s->loop_end) ceil_i -= (int)loop_len;
 			const double frac = cur - (double)floor_i;
+			/* The fraction stays on the (virtual) cursor; only the points read
+			 * are reflected on the way back of an alternating loop. */
+			if(floor_i > turn) floor_i = 2 * turn - floor_i;
+			if(ceil_i > turn) ceil_i = 2 * turn - ceil_i;
 			const double lo = data[floor_i];
 			const double hi = data[ceil_i];
 			out[i] = lo + (hi - lo) * frac;
@@ -108,12 +116,13 @@ static bool get_sample_hermite(SS_Voice *v, double *out, int count, double step)
 		const int loop_start = (int)s->loop_start;
 		const int loop_end = (int)s->loop_end;
 		const int loop_len = loop_end - loop_start;
+		const int turn = s->turn;
 		for(int i = 0; i < count; i++) {
 			while(cur >= (double)loop_end) {
 				cur -= (double)loop_len;
 				has_looped = true;
 			}
-			const int y0 = (int)cur;
+			int y0 = (int)cur;
 			int ym1 = y0 - 1, y1 = y0 + 1, y2 = y0 + 2;
 			const double t = cur - (double)y0;
 			/* After looping the point before the loop start is the loop's last
@@ -126,6 +135,11 @@ static bool get_sample_hermite(SS_Voice *v, double *out, int count, double step)
 			 * interpolation window (e.g. OmegaGMGS2.sf2 Crash Cymbal, length 1). */
 			while(y1 >= loop_end) y1 -= loop_len;
 			while(y2 >= loop_end) y2 -= loop_len;
+			/* Alternating loop: reflect any point past the turn. */
+			if(ym1 > turn) ym1 = 2 * turn - ym1;
+			if(y0 > turn) y0 = 2 * turn - y0;
+			if(y1 > turn) y1 = 2 * turn - y1;
+			if(y2 > turn) y2 = 2 * turn - y2;
 			const double xm1 = data[ym1];
 			const double x0 = data[y0];
 			const double x1 = data[y1];
@@ -273,7 +287,7 @@ static inline void sinc_span(double step, double *scale_out, int *half_out) {
  * the buffer instead of wrapping. */
 static double itpSinc(const float *buf, double pos, double step,
                      size_t loop_start, size_t loop_end, size_t loop_length,
-                     size_t buffer_length, bool has_looped) {
+                     long turn, size_t buffer_length, bool has_looped) {
 	const double base_f = floor(pos);
 	const long base = (long)base_f;
 	const double fraction = pos - base_f;
@@ -301,6 +315,9 @@ static double itpSinc(const float *buf, double pos, double step,
 				const long wrapped = (long)(((size_t)(behind - 1)) % loop_length);
 				at = (long)loop_end - 1 - wrapped;
 			}
+			/* Alternating loop: reflect the wrapped point. The reflection is
+			 * always inside the loop, so it precedes the buffer checks. */
+			if(at > turn) at = 2 * turn - at;
 		}
 		if(at < 0) continue;
 		if(buffer_length && at >= buffer_length) break;
@@ -327,7 +344,7 @@ static bool get_sample_sinc(SS_Voice *v, double *out, int count, double step) {
 				has_looped = true;
 			}
 			out[i] = itpSinc(data, cur, step, s->loop_start, s->loop_end,
-			                 (size_t)loop_len, s->sample_data_len, has_looped);
+			                 (size_t)loop_len, (long)s->turn, s->sample_data_len, has_looped);
 			cur += step;
 		}
 	} else {
@@ -336,7 +353,7 @@ static bool get_sample_sinc(SS_Voice *v, double *out, int count, double step) {
 				memset(out + i, 0, (count - i) * sizeof(double));
 				return false;
 			}
-			out[i] = itpSinc(data, cur, step, 0, 0, 0, s->sample_data_len, false);
+			out[i] = itpSinc(data, cur, step, 0, 0, 0, (long)SS_ALTERNATING_OFF, s->sample_data_len, false);
 			cur += step;
 		}
 	}

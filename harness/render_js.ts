@@ -12,6 +12,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import {
     BasicMIDI,
+    InterpolationTypes,
     SoundBankLoader,
     SpessaLog,
     SpessaSynthProcessor,
@@ -31,6 +32,7 @@ interface Options {
     voiceCap: number;
     autoAllocate: boolean;
     effects: boolean;
+    interp: keyof typeof InterpolationTypes;
     loopCount: number;
     emidiFilter: boolean;
     verbose: boolean;
@@ -51,6 +53,7 @@ function usage(): never {
   --auto-allocate     uncapped voice allocation (default off)
   --no-effects        disable reverb/chorus/delay
   --loop-count N      sequencer loop count (default 0, i.e. no loop)
+  --interp T          linear|nearest|hermite|sinc (default hermite)
   --emidi-filter      drop EMIDI tracks designated for non-GM devices
   --verbose           enable info-level logging from the core`
     );
@@ -65,6 +68,7 @@ function parseArgs(argv: string[]): Options {
         voiceCap: DEF_VOICE_CAP,
         autoAllocate: false,
         effects: true,
+        interp: "hermite",
         loopCount: 0,
         emidiFilter: false,
         verbose: false,
@@ -101,6 +105,23 @@ function parseArgs(argv: string[]): Options {
             case "--loop-count":
                 o.loopCount = Number(value());
                 break;
+            case "--interp": {
+                // Same CLI names as render_c.c
+                const nameToKey: Record<string, keyof typeof InterpolationTypes> = {
+                    linear: "linear",
+                    nearest: "nearestNeighbor",
+                    hermite: "hermite",
+                    sinc: "sinc32"
+                };
+                const raw = value();
+                const t = nameToKey[raw];
+                if (!t) {
+                    console.error(`Unknown interpolation type '${raw}'`);
+                    process.exit(2);
+                }
+                o.interp = t;
+                break;
+            }
             case "--emidi-filter":
                 o.emidiFilter = true;
                 break;
@@ -230,6 +251,7 @@ synth.soundBankManager.addSoundBank(soundBank, "main");
 synth.setSystemParameter("autoAllocateVoices", o.autoAllocate);
 synth.setSystemParameter("effectsEnabled", o.effects);
 synth.setSystemParameter("voiceCap", o.voiceCap);
+synth.setSystemParameter("interpolationType", InterpolationTypes[o.interp]);
 
 const seq = new SpessaSynthSequencer(synth);
 seq.skipToFirstNoteOn = !o.noSkip;
