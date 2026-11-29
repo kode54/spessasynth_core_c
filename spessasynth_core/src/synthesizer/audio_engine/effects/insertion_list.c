@@ -70,7 +70,8 @@ static const SS_InsertionEntry INSERTION_EFFECT_LIST[] = {
 	{ 0x0155, ss_insertion_reverb_create },
 	{ 0x0156, ss_insertion_gate_reverb_create },
 	{ 0x0160, ss_insertion_two_voice_pitch_shifter_create },
-	{ 0x0161, ss_insertion_feedback_pitch_shifter_create }
+	{ 0x0161, ss_insertion_feedback_pitch_shifter_create },
+	{ 0x0103, ss_insertion_humanizer_create }
 };
 
 static const size_t INSERTION_EFFECT_COUNT =

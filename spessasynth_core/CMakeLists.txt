@@ -157,9 +157,11 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/gs/dsp/effects/reverb.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/gate_reverb.c
     src/synthesizer/audio_engine/effects/gs/dsp/blocks/pitch_shifter.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/formant_filter.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/pitch_shifter_effect.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/two_voice_pitch_shifter.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/feedback_pitch_shifter.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/humanizer.c
     src/synthesizer/processor.c
     src/sequencer/sequencer.c
     src/sflist/sflist.c

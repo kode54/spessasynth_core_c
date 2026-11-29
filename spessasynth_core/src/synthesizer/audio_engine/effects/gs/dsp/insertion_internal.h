@@ -148,6 +148,8 @@ SS_InsertionProcessor *ss_insertion_gate_reverb_create(uint32_t type, uint32_t s
 /* 2Voice Pitch Shifter and Fb P.Shifter (the window-crossfade shifters). */
 SS_InsertionProcessor *ss_insertion_two_voice_pitch_shifter_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 SS_InsertionProcessor *ss_insertion_feedback_pitch_shifter_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+/* Humanizer (the vowel formant filter). */
+SS_InsertionProcessor *ss_insertion_humanizer_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 
 /* ── Phaser and AutoWah internals ────────────────────────────────────────── */
 /* PhAutoWah runs a phaser and an auto-wah in parallel, embedding both by
