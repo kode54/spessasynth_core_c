@@ -64,7 +64,9 @@ static const SS_InsertionEntry INSERTION_EFFECT_LIST[] = {
 	{ 0x1105, ss_insertion_parallel_combination_create },
 	{ 0x1106, ss_insertion_parallel_combination_create },
 	{ 0x1107, ss_insertion_parallel_combination_create },
-	{ 0x1108, ss_insertion_parallel_combination_create }
+	{ 0x1108, ss_insertion_parallel_combination_create },
+	{ 0x0172, ss_insertion_lo_fi_1_create },
+	{ 0x0173, ss_insertion_lo_fi_2_create }
 };
 
 static const size_t INSERTION_EFFECT_COUNT =

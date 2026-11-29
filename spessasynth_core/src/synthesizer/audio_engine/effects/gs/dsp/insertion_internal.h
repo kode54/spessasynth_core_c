@@ -139,6 +139,9 @@ SS_InsertionProcessor *ss_insertion_modulation_parallel_create(uint32_t type, ui
 /* OD1/OD2, OD/Rotary, OD/Phaser, OD/AutoWah, PH/Rotary, PH/AutoWah (the
  * parallel stager combinations). */
 SS_InsertionProcessor *ss_insertion_parallel_combination_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+/* Lo-Fi 1 and Lo-Fi 2 (the quantizer and the noise sources). */
+SS_InsertionProcessor *ss_insertion_lo_fi_1_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+SS_InsertionProcessor *ss_insertion_lo_fi_2_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 
 /* ── Phaser and AutoWah internals ────────────────────────────────────────── */
 /* PhAutoWah runs a phaser and an auto-wah in parallel, embedding both by
