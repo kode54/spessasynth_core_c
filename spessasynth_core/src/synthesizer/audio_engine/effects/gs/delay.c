@@ -99,7 +99,16 @@ SS_Delay *ss_delay_create(double sample_rate, int max_buffer_size) {
 	ss_gs_send_init(&d->input, sample_rate);
 	ss_gs_delay_init(&d->line, (unsigned)ceil(MAX_DELAY_MS * sample_rate / 1000.0));
 
-	/* reset() defaults */
+	ss_delay_reset(d);
+	return d;
+}
+
+/* DefaultGSDelay.reset(): input send and delay line go empty (the delay tail
+ * dies) and the parameter defaults are restored. */
+void ss_delay_reset(SS_Delay *d) {
+	if(!d) return;
+	ss_gs_send_clear(&d->input);
+	delay_clear_line(d);
 	d->gain = 1;
 	d->parameters.level = (unsigned char)SS_GS_LEVEL_UNITY;
 	ss_delay_set_pre_lowpass(d, 0);
@@ -111,7 +120,6 @@ SS_Delay *ss_delay_create(double sample_rate, int max_buffer_size) {
 	ss_delay_set_level_right(d, 0);
 	ss_delay_set_feedback(d, 80);
 	ss_delay_set_send_level_to_reverb(d, 0);
-	return d;
 }
 
 void ss_delay_clear(SS_Delay *d) {

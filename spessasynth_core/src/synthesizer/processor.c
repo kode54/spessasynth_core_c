@@ -1209,6 +1209,17 @@ void ss_processor_update_active_effects(SS_Processor *proc) {
 void ss_processor_system_reset_to(SS_Processor *proc, SS_MIDISystem system) {
 	if(!proc) return;
 
+	/* Upstream's reset() calls stopAll() before touching a single
+	 * parameter: stopAllNotes(force=false) on every channel, so every
+	 * sounding voice is released gracefully at the render clock (the
+	 * same path CC 121 takes).  A mode-set SysEx arriving mid-song
+	 * silences what was already ringing. */
+	for(int i = 0; i < proc->channel_count; i++) {
+		SS_MIDIChannel *ch = proc->midi_channels[i];
+		if(!ch) continue;
+		ss_channel_all_notes_off(ch, proc->current_time);
+	}
+
 	/* Global state first, channels after.  A channel reset reads the MIDI
 	 * system to pick its drum map, its portamento default and its default
 	 * bank, so resetting channels before the system would have them adopt
@@ -1235,30 +1246,33 @@ void ss_processor_system_reset_to(SS_Processor *proc, SS_MIDISystem system) {
 	/* Channel resets restore every rx channel to its own number. */
 	proc->custom_channel_numbers = false;
 
-	/* The reverb, chorus and delay tails deliberately survive a reset.
-	 * Upstream's reset() re-applies the three macros and resets the
-	 * insertion processor, but never touches the send buffers -- and a
-	 * hard loop jump routes through a seek, which resets.  Clearing them
-	 * cuts the whole wet tail off at the loop point.
+	/* Upstream's reset() resets the three GS effect processors themselves
+	 * before re-applying the default macros: their reset() empties every
+	 * audio line, so an unlocked effect's wet tail dies along with the
+	 * notes -- a mode-set SysEx arriving mid-song cuts it.  Locked effects
+	 * keep their line and settings.
 	 *
-	 * Re-applying the reverb macro does clear that effect's two pre-delay
-	 * lines, because its character setter always does; upstream clears the
-	 * same two the same way.  The Dattorro tank, the chorus and the delay
-	 * keep running.
-	 *
-	 * Each macro is skipped when its effect is locked, as upstream's
-	 * setReverbMacro, setChorusMacro, setDelayMacro and resetInsertion all
-	 * return early on their lock. */
+	 * The macros go on top of the reset defaults: each is skipped when its
+	 * effect is locked, as upstream's setReverbMacro, setChorusMacro,
+	 * setDelayMacro and resetInsertion all return early on their lock.
+	 * Re-applying the reverb macro also clears that effect's two pre-delay
+	 * lines, because its character setter always does. */
 
 	// Hall2 default
-	if(!proc->system_params.reverb_lock)
+	if(!proc->system_params.reverb_lock) {
+		ss_reverb_reset(proc->reverb);
 		ss_reverb_set_macro(proc->reverb, 4);
+	}
 	// Chorus3 default
-	if(!proc->system_params.chorus_lock)
+	if(!proc->system_params.chorus_lock) {
+		ss_chorus_reset(proc->chorus);
 		ss_chorus_set_macro(proc->chorus, 2);
+	}
 	// Delay1 default
-	if(!proc->system_params.delay_lock)
+	if(!proc->system_params.delay_lock) {
+		ss_delay_reset(proc->delay);
 		ss_delay_set_macro(proc->delay, 0);
+	}
 
 	/* The equalizer resets, and its four parameters go back to the
 	 * defaults, unless it is locked -- upstream gates this on
@@ -1314,16 +1328,23 @@ void ss_processor_system_reset_to(SS_Processor *proc, SS_MIDISystem system) {
 		SS_MIDIChannel *ch = proc->midi_channels[i];
 		if(!ch) continue;
 		ch->midi_params.efx_assign = false;
-		/* No all-sound-off here.  Upstream's reset() resets parameters and
-		 * leaves sounding voices alone; only the 0xFF reset *message* stops
-		 * notes, and even that releases them gracefully rather than cutting
-		 * them.  A GM/GS/XG reset arriving mid-song must not silence what is
-		 * already ringing. */
+		/* Sounding voices were already released by the stop-all at the top
+		 * of this function (upstream reset() -> stopAll(), force=false).
+		 * The channel reset below only restores parameters; it never
+		 * touches voices. */
 		ss_channel_reset(ch);
 		/* The channel reset picks up the drum map, the default bank for the
 		 * new system and program 0 (and with it the preset), so forcing bank
 		 * and program here would only overwrite them with the GS values. */
 	}
+
+	/* Upstream unconditionally stops the GS delay at the end of a reset --
+	 * "the GS delay stops at a reset, and its reset above leaves no tail
+	 * for later": the per-sample send accumulator empties and delay_active
+	 * drops.  A locked delay kept its line above; the active-effect update
+	 * that follows can switch the delay back on. */
+	proc->delay_active = false;
+	memset(proc->gs_delay_send, 0, sizeof(proc->gs_delay_send));
 
 	ss_processor_update_active_effects(proc);
 

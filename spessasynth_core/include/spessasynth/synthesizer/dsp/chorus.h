@@ -22,6 +22,7 @@ extern "C" {
 typedef struct SS_Chorus SS_Chorus;
 
 SS_Chorus SPESSASYNTH_EXPORTS *ss_chorus_create(double sampleRate, int maxBufferSize);
+void SPESSASYNTH_EXPORTS ss_chorus_reset(SS_Chorus *chorus);
 void SPESSASYNTH_EXPORTS ss_chorus_clear(SS_Chorus *chorus);
 void SPESSASYNTH_EXPORTS ss_chorus_free(SS_Chorus *chorus);
 

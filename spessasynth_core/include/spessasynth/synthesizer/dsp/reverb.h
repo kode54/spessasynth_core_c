@@ -22,6 +22,7 @@ extern "C" {
 typedef struct SS_Reverb SS_Reverb;
 
 SS_Reverb SPESSASYNTH_EXPORTS *ss_reverb_create(double sampleRate, int maxBufferSize);
+void SPESSASYNTH_EXPORTS ss_reverb_reset(SS_Reverb *reverb);
 void SPESSASYNTH_EXPORTS ss_reverb_clear(SS_Reverb *reverb);
 void SPESSASYNTH_EXPORTS ss_reverb_free(SS_Reverb *reverb);
 

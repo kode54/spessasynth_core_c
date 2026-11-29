@@ -22,6 +22,7 @@ extern "C" {
 typedef struct SS_Delay SS_Delay;
 
 SS_Delay SPESSASYNTH_EXPORTS *ss_delay_create(double sample_rate, int max_buffer_size);
+void SPESSASYNTH_EXPORTS ss_delay_reset(SS_Delay *delay);
 void SPESSASYNTH_EXPORTS ss_delay_clear(SS_Delay *delay);
 void SPESSASYNTH_EXPORTS ss_delay_free(SS_Delay *delay);
 

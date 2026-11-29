@@ -59,6 +59,15 @@ SS_Chorus *ss_chorus_create(double sampleRate, int maxBufferSize) {
 	ss_gs_delay_init(&c->delay,
 		(unsigned)ceil((127 * DELAY_STEP + 128 * DEPTH_STEP) * c->step) + 1);
 
+	ss_chorus_reset(c);
+	return c;
+}
+
+/* DefaultGSChorus.reset(): input send, LFO and modulated delay line go empty
+ * (the chorus tail dies) and the parameter defaults are restored. */
+void ss_chorus_reset(SS_Chorus *c) {
+	if(!c) return;
+	ss_chorus_clear(c);
 	c->gain = 1;
 	c->parameters.level = (unsigned char)SS_GS_LEVEL_UNITY;
 	ss_chorus_set_pre_lowpass(c, 0);
@@ -68,7 +77,6 @@ SS_Chorus *ss_chorus_create(double sampleRate, int maxBufferSize) {
 	ss_chorus_set_depth(c, 0);
 	ss_chorus_set_send_level_to_reverb(c, 0);
 	ss_chorus_set_send_level_to_delay(c, 0);
-	return c;
 }
 
 void ss_chorus_clear(SS_Chorus *c) {

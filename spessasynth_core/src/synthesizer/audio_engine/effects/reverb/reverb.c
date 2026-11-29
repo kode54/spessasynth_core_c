@@ -321,7 +321,14 @@ SS_Reverb *ss_reverb_create(double sampleRate, int maxBufferSize) {
 	r->lines[11] = &r->right.d2;
 	for(int i = 0; i < 8; i++) r->taps[i] = r->lines[0];
 
-	/* reset() */
+	ss_reverb_reset(r);
+	return r;
+}
+
+/* DefaultGSReverb.reset(): clears every line (the whole wet tail dies) and
+ * restores the parameter defaults. */
+void ss_reverb_reset(SS_Reverb *r) {
+	if(!r) return;
 	reverb_clear_lines(r);
 	r->outputGain = 1;
 	r->parameters.level = LEVEL_UNITY;
@@ -335,7 +342,6 @@ SS_Reverb *ss_reverb_create(double sampleRate, int maxBufferSize) {
 	ss_reverb_set_delay_feedback(r, 0);
 	r->parameters.preDelayTime = 0;
 	ss_reverb_set_pre_delay_time(r, 0);
-	return r;
 }
 
 void ss_reverb_clear(SS_Reverb *r) {
