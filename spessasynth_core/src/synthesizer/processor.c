@@ -491,16 +491,16 @@ void ss_processor_event_emit(SS_Processor *proc, SS_SynthEventType type,
 
 static void ss_processor_render_internal(SS_Processor *proc,
                                          float *out_left, float *out_right,
-                                         float *reverb,
-                                         float *chorus,
-                                         float *delay,
+                                         double *reverb,
+                                         double *chorus,
+                                         double *delay,
                                          uint32_t sample_count) {
 	if(!proc || sample_count == 0) return;
 
 	/* Use silent scratch buffers when caller passes NULL for effects */
-	float *rvb = reverb;
-	float *chr = chorus;
-	float *dly = delay;
+	double *rvb = reverb;
+	double *chr = chorus;
+	double *dly = delay;
 
 	/* Queued messages are applied against the clock of the block about to be
 	 * rendered, matching upstream, which drains its queue at the top of
@@ -517,25 +517,29 @@ static void ss_processor_render_internal(SS_Processor *proc,
 
 		if(proc->system_params.effects_enabled && ch->midi_params.efx_assign &&
 		   proc->insertion_active) {
-			/* Route this channel's voices into the insertion input buffers.
+			/* Route this channel's mix bus into the insertion input buffers.
 			 * Skip reverb/chorus/delay sends: the insertion processor handles them. */
-			ss_channel_render(ch, time_now,
-			                  proc->insertion_left, proc->insertion_right,
-			                  NULL, NULL, NULL,
-			                  sample_count);
+			ss_channel_render(ch, time_now, NULL, NULL, NULL, sample_count);
+			for(uint32_t j = 0; j < sample_count; j++) {
+				proc->insertion_left[j] = (float)((double)proc->insertion_left[j] + ch->output_left[j]);
+				proc->insertion_right[j] = (float)((double)proc->insertion_right[j] + ch->output_right[j]);
+			}
 		} else if(proc->system_params.effects_enabled && ch->midi_params.eq_enabled) {
 			/* GS equalizer on for this part (the tone-map 0x20 switch): its
 			 * output goes into the equalizer input instead of the stereo
 			 * output; the sends still go out per voice as usual. */
-			ss_channel_render(ch, time_now,
-			                  proc->equalizer_left, proc->equalizer_right,
-			                  rvb, chr, dly,
-			                  sample_count);
+			ss_channel_render(ch, time_now, rvb, chr, dly, sample_count);
+			for(uint32_t j = 0; j < sample_count; j++) {
+				proc->equalizer_left[j] = (float)((double)proc->equalizer_left[j] + ch->output_left[j]);
+				proc->equalizer_right[j] = (float)((double)proc->equalizer_right[j] + ch->output_right[j]);
+			}
 		} else {
-			ss_channel_render(ch, time_now,
-			                  out_left, out_right,
-			                  rvb, chr, dly,
-			                  sample_count);
+			ss_channel_render(ch, time_now, rvb, chr, dly, sample_count);
+			/* Upstream's "Mix channel data": one float32 rounding per write. */
+			for(uint32_t j = 0; j < sample_count; j++) {
+				out_left[j] = (float)((double)out_left[j] + ch->output_left[j]);
+				out_right[j] = (float)((double)out_right[j] + ch->output_right[j]);
+			}
 		}
 
 		proc->voice_count += (int)ch->voice_count;
@@ -557,8 +561,8 @@ static void xg_mix_system(SS_XGEffectBlock *b, float *out_left, float *out_right
 	const double gl = cos((M_PI / 2) * real) * gain;
 	const double gr = sin((M_PI / 2) * real) * gain;
 	for(int i = 0; i < n; i++) {
-		out_left[start + i] += (float)(b->output_left[i] * gl);
-		out_right[start + i] += (float)(b->output_right[i] * gr);
+		out_left[start + i] = (float)((double)out_left[start + i] + (double)b->output_left[i] * gl);
+		out_right[start + i] = (float)((double)out_right[start + i] + (double)b->output_right[i] * gr);
 	}
 }
 
@@ -573,12 +577,12 @@ static void xg_route_insertion_sends(SS_Processor *proc, const SS_MIDIChannel *c
 	if(rev_send <= 0 && cho_send <= 0) return;
 	for(int i = 0; i < n; i++) {
 		if(rev_send > 0) {
-			proc->xg_reverb_input_l[i] += (float)(wet_l[i] * rev_send);
-			proc->xg_reverb_input_r[i] += (float)(wet_r[i] * rev_send);
+			proc->xg_reverb_input_l[i] = (float)((double)proc->xg_reverb_input_l[i] + (double)wet_l[i] * rev_send);
+			proc->xg_reverb_input_r[i] = (float)((double)proc->xg_reverb_input_r[i] + (double)wet_r[i] * rev_send);
 		}
 		if(cho_send > 0) {
-			proc->xg_chorus_input_l[i] += (float)(wet_l[i] * cho_send);
-			proc->xg_chorus_input_r[i] += (float)(wet_r[i] * cho_send);
+			proc->xg_chorus_input_l[i] = (float)((double)proc->xg_chorus_input_l[i] + (double)wet_l[i] * cho_send);
+			proc->xg_chorus_input_r[i] = (float)((double)proc->xg_chorus_input_r[i] + (double)wet_r[i] * cho_send);
 		}
 	}
 }
@@ -589,12 +593,12 @@ static void ss_processor_render_xg(SS_Processor *proc,
                                    float *out_left, float *out_right,
                                    uint32_t sample_count) {
 	const int n = (int)sample_count;
-	memset(proc->xg_reverb_input_l, 0, sizeof(float) * n);
-	memset(proc->xg_reverb_input_r, 0, sizeof(float) * n);
-	memset(proc->xg_chorus_input_l, 0, sizeof(float) * n);
-	memset(proc->xg_chorus_input_r, 0, sizeof(float) * n);
-	memset(proc->xg_variation_input_l, 0, sizeof(float) * n);
-	memset(proc->xg_variation_input_r, 0, sizeof(float) * n);
+	memset(proc->xg_reverb_send_l, 0, sizeof(double) * n);
+	memset(proc->xg_reverb_send_r, 0, sizeof(double) * n);
+	memset(proc->xg_chorus_send_l, 0, sizeof(double) * n);
+	memset(proc->xg_chorus_send_r, 0, sizeof(double) * n);
+	memset(proc->xg_variation_send_l, 0, sizeof(double) * n);
+	memset(proc->xg_variation_send_r, 0, sizeof(double) * n);
 
 	const double time_now = proc->current_time;
 	const bool fx = proc->system_params.effects_enabled;
@@ -623,9 +627,12 @@ static void ss_processor_render_xg(SS_Processor *proc,
 		}
 	}
 
-	/* Render voices. Insertion-assigned parts go to their unit's input; the
-	 * rest render dry (scaled by dry level when variation is system) while
-	 * the voice renderer accumulates the stereo XG sends. */
+	/* Render voices. Everything lands on the channel's float64 mix bus first;
+	 * insertion-assigned parts are deferred below (their block runs on the bus
+	 * in place after the sends move, like upstream's processXGInsertion), the
+	 * rest mix into the output through the channel-mix path, scaled by the dry
+	 * level when variation is system, while the voice renderer accumulates the
+	 * stereo XG sends in double. */
 	for(int i = 0; i < proc->channel_count; i++) {
 		SS_MIDIChannel *ch = proc->midi_channels[i];
 		if(!ch) continue;
@@ -640,59 +647,87 @@ static void ss_processor_render_xg(SS_Processor *proc,
 		if(fx && ch->midi_params.xg_insertion_assigned &&
 		   ch->midi_params.xg_insertion_number >= 0 &&
 		   ch->midi_params.xg_insertion_number < SS_XG_INSERTION_COUNT) {
-			SS_XGEffectBlock *ins = proc->xg_insertion[ch->midi_params.xg_insertion_number];
-			memset(proc->insertion_left, 0, sizeof(float) * n);
-			memset(proc->insertion_right, 0, sizeof(float) * n);
-			ss_channel_render(ch, time_now, proc->insertion_left, proc->insertion_right,
-			                  NULL, NULL, NULL, sample_count);
-			if(ins->processor)
-				ins->processor->process(ins->processor, proc->insertion_left, proc->insertion_right,
-				                        ins->output_left, ins->output_right, n, true);
-			/* Insertion output mixes straight to the output through the
-			 * channel mix path, which applies the XG dry level (upstream
-			 * "Mix channel data" dryLevel/127 branch). Sends below use the
-			 * unscaled wet, matching upstream. */
-			const double gain = proc->xg_variation_insertion
-			                    ? 1.0 : ch->midi_params.dry_level / 127.0;
-			for(int j = 0; j < n; j++) {
-				out_left[j] += (float)(ins->output_left[j] * gain);
-				out_right[j] += (float)(ins->output_right[j] * gain);
-			}
-			xg_route_insertion_sends(proc, ch, ins->output_left, ins->output_right, n);
+			ss_channel_render(ch, time_now, NULL, NULL, NULL, sample_count);
 		} else {
 			if(ch->system_params.is_muted || ch->voice_count == 0) continue;
-			memset(proc->xg_dry_left, 0, sizeof(float) * n);
-			memset(proc->xg_dry_right, 0, sizeof(float) * n);
-			ss_channel_render(ch, time_now, proc->xg_dry_left, proc->xg_dry_right,
-			                  NULL, NULL, NULL, sample_count);
+			ss_channel_render(ch, time_now, NULL, NULL, NULL, sample_count);
 			const double gain = (fx && !proc->xg_variation_insertion)
 				? ch->midi_params.dry_level / 127.0 : 1.0;
 			for(int j = 0; j < n; j++) {
-				out_left[j] += (float)(proc->xg_dry_left[j] * gain);
-				out_right[j] += (float)(proc->xg_dry_right[j] * gain);
+				out_left[j] = (float)((double)out_left[j] + (double)ch->output_left[j] * gain);
+				out_right[j] = (float)((double)out_right[j] + (double)ch->output_right[j] * gain);
 			}
 		}
 		proc->voice_count += (int)ch->voice_count;
 	}
 
+	/* Move the voice sends into the float32 effect inputs (upstream moveSends).
+	 * Upstream runs this even with effects off, and so do we. */
+	for(int j = 0; j < n; j++) {
+		proc->xg_reverb_input_l[j] = (float)proc->xg_reverb_send_l[j];
+		proc->xg_reverb_send_l[j] = 0.0;
+		proc->xg_reverb_input_r[j] = (float)proc->xg_reverb_send_r[j];
+		proc->xg_reverb_send_r[j] = 0.0;
+		proc->xg_chorus_input_l[j] = (float)proc->xg_chorus_send_l[j];
+		proc->xg_chorus_send_l[j] = 0.0;
+		proc->xg_chorus_input_r[j] = (float)proc->xg_chorus_send_r[j];
+		proc->xg_chorus_send_r[j] = 0.0;
+		proc->xg_variation_input_l[j] = (float)proc->xg_variation_send_l[j];
+		proc->xg_variation_send_l[j] = 0.0;
+		proc->xg_variation_input_r[j] = (float)proc->xg_variation_send_r[j];
+		proc->xg_variation_send_r[j] = 0.0;
+	}
+
 	if(!fx) return;
+
+	/* Insertion-assigned parts: the block processes the bus in place (the
+	 * double bus crosses to the float32 input with a single rounding), the
+	 * processed output mixes to the output through the channel-mix path,
+	 * which applies the XG dry level (upstream "Mix channel data" dryLevel
+	 * branch), and the sends use the unscaled wet, matching upstream. */
+	for(int i = 0; i < proc->channel_count; i++) {
+		SS_MIDIChannel *ch = proc->midi_channels[i];
+		if(!ch) continue;
+		if(proc->xg_variation_insertion && i == proc->xg_variation->part_number)
+			continue;
+		if(!(ch->midi_params.xg_insertion_assigned &&
+		     ch->midi_params.xg_insertion_number >= 0 &&
+		     ch->midi_params.xg_insertion_number < SS_XG_INSERTION_COUNT))
+			continue;
+		SS_XGEffectBlock *ins = proc->xg_insertion[ch->midi_params.xg_insertion_number];
+		for(int j = 0; j < n; j++) {
+			proc->insertion_left[j] = (float)ch->output_left[j];
+			proc->insertion_right[j] = (float)ch->output_right[j];
+		}
+		if(ins->processor)
+			ins->processor->process(ins->processor, proc->insertion_left, proc->insertion_right,
+			                        ins->output_left, ins->output_right, n, true);
+		const double gain = proc->xg_variation_insertion
+		                    ? 1.0 : ch->midi_params.dry_level / 127.0;
+		for(int j = 0; j < n; j++) {
+			out_left[j] = (float)((double)out_left[j] + (double)ins->output_left[j] * gain);
+			out_right[j] = (float)((double)out_right[j] + (double)ins->output_right[j] * gain);
+		}
+		xg_route_insertion_sends(proc, ch, ins->output_left, ins->output_right, n);
+	}
 
 	/* Variation in insertion mode is processed last as an insertion. */
 	if(proc->xg_variation_insertion) {
 		SS_XGEffectBlock *v = proc->xg_variation;
 		int part = v->part_number;
 		if(part >= 0 && part < proc->channel_count && proc->midi_channels[part]) {
-			memset(proc->insertion_left, 0, sizeof(float) * n);
-			memset(proc->insertion_right, 0, sizeof(float) * n);
-			ss_channel_render(proc->midi_channels[part], time_now,
-			                  proc->insertion_left, proc->insertion_right,
-			                  NULL, NULL, NULL, sample_count);
+			SS_MIDIChannel *pch = proc->midi_channels[part];
+			ss_channel_render(pch, time_now, NULL, NULL, NULL, sample_count);
+			for(int j = 0; j < n; j++) {
+				proc->insertion_left[j] = (float)pch->output_left[j];
+				proc->insertion_right[j] = (float)pch->output_right[j];
+			}
 			if(v->processor)
 				v->processor->process(v->processor, proc->insertion_left, proc->insertion_right,
 				                      v->output_left, v->output_right, n, true);
 			for(int j = 0; j < n; j++) {
-				out_left[j] += v->output_left[j];
-				out_right[j] += v->output_right[j];
+				out_left[j] = (float)((double)out_left[j] + (double)v->output_left[j]);
+				out_right[j] = (float)((double)out_right[j] + (double)v->output_right[j]);
 			}
 			xg_route_insertion_sends(proc, proc->midi_channels[part], v->output_left, v->output_right, n);
 		}
@@ -707,15 +742,15 @@ static void ss_processor_render_xg(SS_Processor *proc,
 		if(v->send_to_reverb > 0) {
 			const double g = v->send_to_reverb / 64.0;
 			for(int j = 0; j < n; j++) {
-				proc->xg_reverb_input_l[j] += (float)(v->output_left[j] * g);
-				proc->xg_reverb_input_r[j] += (float)(v->output_right[j] * g);
+				proc->xg_reverb_input_l[j] = (float)((double)proc->xg_reverb_input_l[j] + (double)v->output_left[j] * g);
+				proc->xg_reverb_input_r[j] = (float)((double)proc->xg_reverb_input_r[j] + (double)v->output_right[j] * g);
 			}
 		}
 		if(v->send_to_chorus > 0) {
 			const double g = v->send_to_chorus / 64.0;
 			for(int j = 0; j < n; j++) {
-				proc->xg_chorus_input_l[j] += (float)(v->output_left[j] * g);
-				proc->xg_chorus_input_r[j] += (float)(v->output_right[j] * g);
+				proc->xg_chorus_input_l[j] = (float)((double)proc->xg_chorus_input_l[j] + (double)v->output_left[j] * g);
+				proc->xg_chorus_input_r[j] = (float)((double)proc->xg_chorus_input_r[j] + (double)v->output_right[j] * g);
 			}
 		}
 	}
@@ -729,8 +764,8 @@ static void ss_processor_render_xg(SS_Processor *proc,
 	if(c->send_to_reverb != 0) {
 		const double g = c->send_to_reverb / 64.0;
 		for(int j = 0; j < n; j++) {
-			proc->xg_reverb_input_l[j] += (float)(c->output_left[j] * g);
-			proc->xg_reverb_input_r[j] += (float)(c->output_right[j] * g);
+			proc->xg_reverb_input_l[j] = (float)((double)proc->xg_reverb_input_l[j] + (double)c->output_left[j] * g);
+			proc->xg_reverb_input_r[j] = (float)((double)proc->xg_reverb_input_r[j] + (double)c->output_right[j] * g);
 		}
 	}
 
@@ -777,12 +812,12 @@ void ss_processor_render(SS_Processor *proc,
 		const int block_count = sample_count > SS_MAX_SOUND_CHUNK ? SS_MAX_SOUND_CHUNK : sample_count;
 		sample_count -= block_count;
 
-		memset(reverb, 0, sizeof(float) * block_count);
-		memset(chorus, 0, sizeof(float) * block_count);
+		memset(proc->gs_reverb_send, 0, sizeof(double) * block_count);
+		memset(proc->gs_chorus_send, 0, sizeof(double) * block_count);
 		/* Cleared even when the delay looks idle: a voice's own variation send
 		 * arms delay_active during the render below, and upstream (which moves
 		 * the sends after rendering) never mixes a stale block into it. */
-		memset(delay, 0, sizeof(float) * block_count);
+		memset(proc->gs_delay_send, 0, sizeof(double) * block_count);
 		if(proc->system_params.effects_enabled && proc->insertion_active) {
 			memset(proc->insertion_left, 0, sizeof(float) * block_count);
 			memset(proc->insertion_right, 0, sizeof(float) * block_count);
@@ -792,7 +827,20 @@ void ss_processor_render(SS_Processor *proc,
 			memset(proc->equalizer_right, 0, sizeof(float) * block_count);
 		}
 
-		ss_processor_render_internal(proc, out_left, out_right, reverb, chorus, delay, block_count);
+		ss_processor_render_internal(proc, out_left, out_right,
+		                             proc->gs_reverb_send, proc->gs_chorus_send, proc->gs_delay_send,
+		                             block_count);
+
+		/* Upstream's moveSends: the float64 voice sends cross to the float32
+		 * effect inputs with exactly one rounding per sample. */
+		for(int j = 0; j < block_count; j++) {
+			reverb[j] = (float)proc->gs_reverb_send[j];
+			proc->gs_reverb_send[j] = 0.0;
+			chorus[j] = (float)proc->gs_chorus_send[j];
+			proc->gs_chorus_send[j] = 0.0;
+			delay[j] = (float)proc->gs_delay_send[j];
+			proc->gs_delay_send[j] = 0.0;
+		}
 
 		/* Run insertion processor first: it feeds into the stereo out and effect buses */
 		if(proc->system_params.effects_enabled && proc->insertion_active && proc->insertion) {

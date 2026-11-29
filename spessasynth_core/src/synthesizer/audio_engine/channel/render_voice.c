@@ -95,16 +95,16 @@ static SS_VoiceSendGroup *ss_find_voice_group(SS_Processor *proc, int pan_index,
 /* Pans the group sum into the channel output and adds it to the effect sends,
  * then silences it for the next voice that claims it. */
 static void ss_mix_voice_group(const SS_MIDIChannel *ch, SS_VoiceSendGroup *group,
-                               float *out_left, float *out_right,
-                               float *reverb, float *chorus, float *delay,
+                               double *out_left, double *out_right,
+                               double *reverb, double *chorus, double *delay,
                                int sample_count) {
 	const double pan_left = ss_panTableLeft[group->pan_index];
 	const double pan_right = ss_panTableRight[group->pan_index];
 	double *input = group->samples;
 	for(int i = 0; i < sample_count; i++) {
 		const double s = input[i];
-		out_left[i] = (float)(out_left[i] + pan_left * s);
-		out_right[i] = (float)(out_right[i] + pan_right * s);
+		out_left[i] += pan_left * s;
+		out_right[i] += pan_right * s;
 	}
 
 	if(ch->synth && ch->synth->midi_params.system == SS_SYSTEM_XG) {
@@ -114,8 +114,8 @@ static void ss_mix_voice_group(const SS_MIDIChannel *ch, SS_VoiceSendGroup *grou
 			const double gr = pan_right * group->reverb;
 			for(int i = 0; i < sample_count; i++) {
 				const double s = input[i];
-				p->xg_reverb_input_l[i] = (float)(p->xg_reverb_input_l[i] + s * gl);
-				p->xg_reverb_input_r[i] = (float)(p->xg_reverb_input_r[i] + s * gr);
+				p->xg_reverb_send_l[i] += s * gl;
+				p->xg_reverb_send_r[i] += s * gr;
 			}
 		}
 		if(group->chorus > 0) {
@@ -123,8 +123,8 @@ static void ss_mix_voice_group(const SS_MIDIChannel *ch, SS_VoiceSendGroup *grou
 			const double gr = pan_right * group->chorus;
 			for(int i = 0; i < sample_count; i++) {
 				const double s = input[i];
-				p->xg_chorus_input_l[i] = (float)(p->xg_chorus_input_l[i] + s * gl);
-				p->xg_chorus_input_r[i] = (float)(p->xg_chorus_input_r[i] + s * gr);
+				p->xg_chorus_send_l[i] += s * gl;
+				p->xg_chorus_send_r[i] += s * gr;
 			}
 		}
 		if(group->variation > 0) {
@@ -132,8 +132,8 @@ static void ss_mix_voice_group(const SS_MIDIChannel *ch, SS_VoiceSendGroup *grou
 			const double gr = pan_right * group->variation;
 			for(int i = 0; i < sample_count; i++) {
 				const double s = input[i];
-				p->xg_variation_input_l[i] = (float)(p->xg_variation_input_l[i] + s * gl);
-				p->xg_variation_input_r[i] = (float)(p->xg_variation_input_r[i] + s * gr);
+				p->xg_variation_send_l[i] += s * gl;
+				p->xg_variation_send_r[i] += s * gr;
 			}
 		}
 	} else {
@@ -141,17 +141,17 @@ static void ss_mix_voice_group(const SS_MIDIChannel *ch, SS_VoiceSendGroup *grou
 		if(reverb && group->reverb > 0) {
 			const double gain = group->reverb * SS_GS_SENDS_GAIN;
 			for(int i = 0; i < sample_count; i++)
-				reverb[i] = (float)(reverb[i] + gain * input[i]);
+				reverb[i] += gain * input[i];
 		}
 		if(chorus && group->chorus > 0) {
 			const double gain = group->chorus * SS_GS_SENDS_GAIN;
 			for(int i = 0; i < sample_count; i++)
-				chorus[i] = (float)(chorus[i] + gain * input[i]);
+				chorus[i] += gain * input[i];
 		}
 		if(delay && group->variation > 0) {
 			const double gain = group->variation * SS_GS_SENDS_GAIN;
 			for(int i = 0; i < sample_count; i++)
-				delay[i] = (float)(delay[i] + gain * input[i]);
+				delay[i] += gain * input[i];
 		}
 	}
 
@@ -161,10 +161,10 @@ static void ss_mix_voice_group(const SS_MIDIChannel *ch, SS_VoiceSendGroup *grou
 bool ss_voice_render(SS_Voice *v,
                      const SS_MIDIChannel *ch,
                      double time_now,
-                     float *out_left, float *out_right,
-                     float *reverb,
-                     float *chorus,
-                     float *delay,
+                     double *out_left, double *out_right,
+                     double *reverb,
+                     double *chorus,
+                     double *delay,
                      int sample_count,
                      SS_InterpolationType interp,
                      double vol_smoothing,
@@ -554,11 +554,15 @@ bool ss_voice_render(SS_Voice *v,
 
 void ss_channel_render(SS_MIDIChannel *ch,
                        double time_now,
-                       float *out_left, float *out_right,
-                       float *reverb,
-                       float *chorus,
-                       float *delay,
+                       double *reverb,
+                       double *chorus,
+                       double *delay,
                        uint32_t sample_count) {
+	/* The channel mix bus is cleared for every rendered block, like upstream's
+	 * pre-render clear.  Muted channels still get cleared so that deferred
+	 * insertion processing and mixdown see silence rather than stale audio. */
+	memset(ch->output_left, 0, sizeof(double) * sample_count);
+	memset(ch->output_right, 0, sizeof(double) * sample_count);
 	if(ch->system_params.is_muted) return;
 	SS_Processor *proc = ch->synth;
 
@@ -577,7 +581,7 @@ void ss_channel_render(SS_MIDIChannel *ch,
 		if(!v->is_active) continue;
 
 		ss_voice_render(v, ch, time_now,
-		                out_left, out_right,
+		                ch->output_left, ch->output_right,
 		                reverb,
 		                chorus,
 		                delay,
@@ -588,7 +592,7 @@ void ss_channel_render(SS_MIDIChannel *ch,
 	 * than once per voice. */
 	if(proc) {
 		for(int i = 0; i < proc->voice_group_count; i++)
-			ss_mix_voice_group(ch, &proc->voice_groups[i], out_left, out_right,
+			ss_mix_voice_group(ch, &proc->voice_groups[i], ch->output_left, ch->output_right,
 			                   reverb, chorus, delay, (int)sample_count);
 		proc->voice_group_count = 0;
 	}

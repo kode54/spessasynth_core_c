@@ -23,10 +23,10 @@ extern void ss_voice_compute_modulators_for(SS_Voice *v, const SS_MIDIChannel *c
                                             double time, int source_uses_cc, int source_index);
 extern bool ss_voice_render(SS_Voice *v, const SS_MIDIChannel *ch,
                             double time_now,
-                            float *ol, float *or_,
-                            float *reverb,
-                            float *chorus,
-                            float *delay,
+                            double *ol, double *or_,
+                            double *reverb,
+                            double *chorus,
+                            double *delay,
                             int sample_count,
                             SS_InterpolationType interp,
                             double vol_smoothing, double filter_smoothing, double pan_smoothing);

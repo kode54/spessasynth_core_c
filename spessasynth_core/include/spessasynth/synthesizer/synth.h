@@ -606,6 +606,8 @@ typedef struct {
 	double delay; /* seconds after the note starts */
 } SS_ChannelVibrato;
 
+#define SS_MAX_SOUND_CHUNK 128
+
 typedef struct SS_MIDIChannel {
 	int16_t midi_controllers[SS_MIDI_CONTROLLER_COUNT];
 	bool locked_controllers[SS_MIDI_CONTROLLER_COUNT];
@@ -701,6 +703,12 @@ typedef struct SS_MIDIChannel {
 
 	int channel_number;
 	struct SS_Processor *synth; /* non-owning back-pointer */
+
+	/* Stereo mix bus, float64 like upstream's outputLeft/outputRight: voice
+	 * groups pan into it, and the processor takes a single float32 rounding
+	 * per write when it mixes the bus into the destination buffers. */
+	double output_left[SS_MAX_SOUND_CHUNK];
+	double output_right[SS_MAX_SOUND_CHUNK];
 } SS_MIDIChannel;
 
 SS_MIDIChannel SPESSASYNTH_EXPORTS *ss_channel_new(int channel_number, struct SS_Processor *synth);
@@ -766,16 +774,17 @@ void SPESSASYNTH_EXPORTS ss_channel_set_midi_parameter(SS_MIDIChannel *ch,
 void SPESSASYNTH_EXPORTS ss_channel_update_internal_params(SS_MIDIChannel *ch);
 
 /**
- * Render all voices in this channel into output buffers.
- * out_left/out_right/reverb_left/reverb_right/chorus_left/chorus_right are float
- * buffers of length sample_count.  They are mixed into (not cleared).
+ * Render all voices in this channel into the channel's float64 mix bus
+ * (output_left/output_right, cleared here) and accumulate the per-voice
+ * effect sends into the given float64 send buffers (NULL to skip).
+ * Upstream 4.4 keeps this whole stage in double; the single float32 rounding
+ * happens when the processor later mixes the bus into a destination buffer.
  */
 void SPESSASYNTH_EXPORTS ss_channel_render(SS_MIDIChannel *ch,
                                            double time_now,
-                                           float *out_left, float *out_right,
-                                           float *reverb,
-                                           float *chorus,
-                                           float *delay,
+                                           double *reverb,
+                                           double *chorus,
+                                           double *delay,
                                            uint32_t sample_count);
 
 /* ── Synth processor options ─────────────────────────────────────────────── */
@@ -826,8 +835,6 @@ typedef struct {
 } SS_TuningEntry;
 
 /* ── Processor (synthesis engine) ────────────────────────────────────────── */
-
-#define SS_MAX_SOUND_CHUNK 128
 
 /* A mono sum of the voices of one channel that share the pan and the effect
  * send levels (upstream's VoiceSendBuffer, since 4.4.0).  The voices of a
@@ -896,6 +903,13 @@ typedef struct SS_Processor {
 	float reverb_buffer[SS_MAX_SOUND_CHUNK];
 	float chorus_buffer[SS_MAX_SOUND_CHUNK];
 	float delay_buffer[SS_MAX_SOUND_CHUNK];
+	/* Voice-send accumulators, float64 like upstream's gsReverbSend /
+	 * xgReverbSendL: per-group adds stay exact and move into the float32
+	 * effect input buffers (upstream's moveSends) at the end of the block,
+	 * so each sample is rounded to float32 exactly once. */
+	double gs_reverb_send[SS_MAX_SOUND_CHUNK];
+	double gs_chorus_send[SS_MAX_SOUND_CHUNK];
+	double gs_delay_send[SS_MAX_SOUND_CHUNK];
 	float insertion_left[SS_MAX_SOUND_CHUNK]; /* per-block insertion input accumulation buffer */
 	float insertion_right[SS_MAX_SOUND_CHUNK];
 	float equalizer_left[SS_MAX_SOUND_CHUNK]; /* per-block equalizer input accumulation buffer */
@@ -915,11 +929,12 @@ typedef struct SS_Processor {
 	float xg_chorus_input_r[SS_MAX_SOUND_CHUNK];
 	float xg_variation_input_l[SS_MAX_SOUND_CHUNK];
 	float xg_variation_input_r[SS_MAX_SOUND_CHUNK];
-	/* Per-channel dry mixdown (stereo): the voice renderer accumulates the
-	 * panned left/right separately here, then each side is scaled by the dry
-	 * level into the output. A single shared buffer would sum L+R to mono. */
-	float xg_dry_left[SS_MAX_SOUND_CHUNK];
-	float xg_dry_right[SS_MAX_SOUND_CHUNK];
+	double xg_reverb_send_l[SS_MAX_SOUND_CHUNK];
+	double xg_reverb_send_r[SS_MAX_SOUND_CHUNK];
+	double xg_chorus_send_l[SS_MAX_SOUND_CHUNK];
+	double xg_chorus_send_r[SS_MAX_SOUND_CHUNK];
+	double xg_variation_send_l[SS_MAX_SOUND_CHUNK];
+	double xg_variation_send_r[SS_MAX_SOUND_CHUNK];
 	bool xg_variation_insertion; /* variation connection: true insertion, false system */
 
 	double mix_buffer[SS_MAX_SOUND_CHUNK];
