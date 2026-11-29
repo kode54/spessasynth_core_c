@@ -65,6 +65,10 @@ double ss_efx_hf_damp(int value) {
 	return ss_efx_conversion(value, SS_EFX_COL_HF);
 }
 
+double ss_efx_reverb_time(int value) {
+	return floor((0x5f00 * (double)value) / 127.0) / 32768.0;
+}
+
 /* The acceleration words: the slew step per 32 kHz sample over 2^18, in 16
  * groups of 8 values.  The Accl column only displays these (it is not even
  * monotonic in them). */

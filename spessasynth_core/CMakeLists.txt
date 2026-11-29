@@ -95,6 +95,8 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/gs/dsp/blocks/rotary.c
     src/synthesizer/audio_engine/effects/gs/dsp/blocks/lofi_quantizer.c
     src/synthesizer/audio_engine/effects/gs/dsp/blocks/noise_generator.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/reverb.c
+    src/synthesizer/audio_engine/effects/gs/dsp/blocks/gate_reverb.c
     src/synthesizer/audio_engine/effects/xg/xg_effect.c
     src/synthesizer/audio_engine/effects/xg/xg_dsp_program.c
     src/synthesizer/audio_engine/effects/xg/xg_reverb.c
@@ -151,6 +153,9 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/gs/dsp/effects/modulation_parallel.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/lo_fi_1.c
     src/synthesizer/audio_engine/effects/gs/dsp/effects/lo_fi_2.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/reverb_effect.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/reverb.c
+    src/synthesizer/audio_engine/effects/gs/dsp/effects/gate_reverb.c
     src/synthesizer/processor.c
     src/sequencer/sequencer.c
     src/sflist/sflist.c

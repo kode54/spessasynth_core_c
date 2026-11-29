@@ -142,6 +142,9 @@ SS_InsertionProcessor *ss_insertion_parallel_combination_create(uint32_t type, u
 /* Lo-Fi 1 and Lo-Fi 2 (the quantizer and the noise sources). */
 SS_InsertionProcessor *ss_insertion_lo_fi_1_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 SS_InsertionProcessor *ss_insertion_lo_fi_2_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+/* Reverb and Gate Reverb (the diffuser/tank and tapped-window reverbs). */
+SS_InsertionProcessor *ss_insertion_reverb_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
+SS_InsertionProcessor *ss_insertion_gate_reverb_create(uint32_t type, uint32_t sample_rate, uint32_t max_buf_size);
 
 /* ── Phaser and AutoWah internals ────────────────────────────────────────── */
 /* PhAutoWah runs a phaser and an auto-wah in parallel, embedding both by
