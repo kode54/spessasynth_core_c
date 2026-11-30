@@ -666,12 +666,24 @@ size_t ss_preset_get_synthesis_data(const SS_BasicPreset *preset,
 	}
 	size_t count = 0;
 
-	/* Bank default modulators (preset's parent bank, or global defaults) */
+	/* Bank default modulators (preset's parent bank, or global defaults).
+	 * Of identical defaults only the last applies (upstream
+	 * effectiveDefaultModulators caches Modulator.getLatestOnly); the stored
+	 * list keeps its duplicates, so dedupe a shallow copy here. */
 	const SS_Modulator *def_mods = SS_DEFAULT_MODULATORS;
 	size_t def_mod_count = SS_DEFAULT_MODULATOR_COUNT;
 	if(preset->parent_bank && preset->parent_bank->custom_default_modulators) {
 		def_mods = preset->parent_bank->default_modulators;
 		def_mod_count = preset->parent_bank->default_mod_count;
+	}
+	SS_Modulator *def_dedup = NULL;
+	if(def_mod_count > 0) {
+		def_dedup = (SS_Modulator *)malloc((def_mod_count + 1) * sizeof(SS_Modulator));
+		if(def_dedup) {
+			for(size_t m = 0; m < def_mod_count; m++) def_dedup[m] = def_mods[m];
+			modulator_latest_only(def_dedup, &def_mod_count);
+			def_mods = def_dedup;
+		}
 	}
 
 	for(size_t pi = 0; pi < preset->zone_count; pi++) {
@@ -762,6 +774,7 @@ size_t ss_preset_get_synthesis_data(const SS_BasicPreset *preset,
 				result, capacity * sizeof(SS_SynthesisData));
 				if(!tmp) {
 					free(preset_mods);
+					free(def_dedup);
 					ss_synthesis_data_free_array(result, count);
 					*out_data = NULL;
 					return 0;
@@ -884,6 +897,8 @@ size_t ss_preset_get_synthesis_data(const SS_BasicPreset *preset,
 
 		free(preset_mods);
 	}
+	/* Array of struct copies only; curves are shared with the stored list. */
+	free(def_dedup);
 
 	*out_data = result;
 	return count;
