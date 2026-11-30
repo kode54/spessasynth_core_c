@@ -27,6 +27,7 @@ extern void ss_voice_compute_modulators(SS_Voice *v, const SS_MIDIChannel *ch,
                                         double time);
 
 extern void ss_channel_reset_rp15(SS_MIDIChannel *ch, double time);
+extern SS_MIDISystem ss_channel_get_system(const SS_MIDIChannel *ch);
 
 void ss_channel_data_entry(SS_MIDIChannel *ch, double time);
 
@@ -104,8 +105,7 @@ void ss_channel_controller(SS_MIDIChannel *ch, int cc, int val, double time) {
 
 	ch->midi_controllers[cc] = (val << 7) | (ch->midi_controllers[cc] & 0x7f);
 
-	const SS_MIDISystem system = ch->synth ? ch->synth->midi_params.system
-	                                       : SS_SYSTEM_GS;
+	const SS_MIDISystem system = ss_channel_get_system(ch);
 
 	switch(cc) {
 		/* Omni and mono mode messages act as All Notes Off too, as MIDI 1.0

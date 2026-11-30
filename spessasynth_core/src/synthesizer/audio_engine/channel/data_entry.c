@@ -25,6 +25,7 @@ extern void ss_channel_set_tuning(SS_MIDIChannel *ch, double cents);
 extern void ss_channel_set_modulation_depth(SS_MIDIChannel *ch, double cents);
 extern void ss_channel_set_pitch_wheel_range(SS_MIDIChannel *ch, int value);
 extern void ss_channel_nrpn_awe32(SS_MIDIChannel *ch, int param_lsb, int data_value, double time);
+extern SS_MIDISystem ss_channel_get_system(const SS_MIDIChannel *ch);
 
 /* Upstream's addDefaultVibrato: the first vibrato NRPN of a part arms a usable
  * set, so a song that writes only, say, the rate still gets a vibrato. */
@@ -98,7 +99,7 @@ void ss_channel_data_entry(SS_MIDIChannel *ch, double time) {
 		return;
 	}
 	/* GM ignores NRPN */
-	if(ch->synth && ch->synth->midi_params.system == SS_SYSTEM_GM) return;
+	if(ss_channel_get_system(ch) == SS_SYSTEM_GM) return;
 	const int data_coarse = data_value >> 7;
 	/* nrpnParamLock, with the per-channel override winning over the global
 	 * flag; it gates the part-parameter NRPNs below. */
@@ -219,7 +220,7 @@ void ss_channel_data_entry(SS_MIDIChannel *ch, double time) {
 			 * it's actually 50 cents! (not for XG though)
 			 * also if SC-55 preset is explicitly requested (MAP1 - LSB 1), it's 100 cents as well!
 			 */
-			const bool is_xg = ch->synth && ch->synth->midi_params.system == SS_SYSTEM_XG;
+			const bool is_xg = ss_channel_get_system(ch) == SS_SYSTEM_XG;
 			/* Either condition gives 100 cents, not both: XG always, and GS
 			 * when the SC-55 map is explicitly selected via bank LSB 1. */
 			const bool is_100cent = is_xg || ch->bank_lsb == 1;

@@ -20,11 +20,11 @@
 extern void ss_channel_reset_drum_params(SS_MIDIChannel *ch);
 extern void ss_preset_precache(SS_BasicPreset *p);
 extern void ss_processor_purge_user_drum_cache(SS_Processor *proc, int kit);
+extern SS_MIDISystem ss_channel_get_system(const SS_MIDIChannel *ch);
 
 void ss_channel_program_change(SS_MIDIChannel *ch, int program) {
 	if(ch->system_params.preset_lock) return;
-	const SS_MIDISystem system = ch->synth ? ch->synth->midi_params.system
-	                                       : SS_SYSTEM_GS;
+	const SS_MIDISystem system = ss_channel_get_system(ch);
 	/* XG/GM2 choose drums by the bank alone: a leftover GM/GS drum request
 	 * becomes the drum bank, it does not force drums on the next selection.
 	 * Keyed on the request flag, not the audible one -- a part that already

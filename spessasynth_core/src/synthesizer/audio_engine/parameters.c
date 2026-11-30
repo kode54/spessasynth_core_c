@@ -23,6 +23,7 @@
 #define SS_GAIN_FACTOR 0.6
 
 /* From the channel files. */
+extern SS_MIDISystem ss_channel_get_system(const SS_MIDIChannel *ch);
 void ss_channel_all_sound_off(SS_MIDIChannel *ch);
 
 /* ── updateInternalParams ────────────────────────────────────────────────── */
@@ -81,6 +82,7 @@ void ss_channel_update_internal_params(SS_MIDIChannel *ch) {
  * is only used when a channel is first created. */
 void ss_channel_reset_system_parameters(SS_MIDIChannel *ch) {
 	ch->system_params.preset_lock = false;
+	ch->system_params.locked_system = SS_SYSTEM_GS;
 	ch->system_params.is_muted = false;
 	ch->system_params.gain = 1.0;
 	ch->system_params.pan = 0.0;
@@ -108,8 +110,7 @@ void ss_channel_reset_midi_parameters(SS_MIDIChannel *ch) {
 	 * SysEx only addresses parts whose map matches its setup number, so a map
 	 * of 0 everywhere silently drops every GS and XG drum edit.  Only plain
 	 * XG owns XG's setup: a GM2 part 10 starts in the GS kit map. */
-	const SS_MIDISystem system = ch->synth ? ch->synth->midi_params.system
-	                                       : SS_SYSTEM_GS;
+	const SS_MIDISystem system = ss_channel_get_system(ch);
 	ch->midi_params.drum_map = ((ch->channel_number % 16) == 9)
 		? (uint8_t)(system == SS_SYSTEM_XG ? SS_DEFAULT_XG_DRUM_MAP
 		                                   : SS_DEFAULT_GS_DRUM_MAP)
@@ -129,9 +130,15 @@ void ss_channel_set_system_parameter(SS_MIDIChannel *ch,
 	if(!ch) return;
 	SS_ChannelSystemParameter *sp = &ch->system_params;
 	switch(param) {
-		case SS_CHANNEL_SYS_PRESET_LOCK:
-			sp->preset_lock = value != 0.0;
+		case SS_CHANNEL_SYS_PRESET_LOCK: {
+			const bool next = value != 0.0;
+			/* Upstream's change guard: the system is captured only on the
+			 * false-true transition, so re-setting the lock keeps the original. */
+			if(sp->preset_lock == next) break;
+			sp->preset_lock = next;
+			if(next && ch->synth) sp->locked_system = ch->synth->midi_params.system;
 			break;
+		}
 		case SS_CHANNEL_SYS_IS_MUTED:
 			sp->is_muted = value != 0.0;
 			/* Silence the channel immediately when muting. */

@@ -22,6 +22,7 @@
 
 extern void ss_channel_set_custom_controller(SS_MIDIChannel *ch, SS_CustomController type, double val);
 extern void ss_channel_reset_midi_parameters(SS_MIDIChannel *ch);
+extern SS_MIDISystem ss_channel_get_system(const SS_MIDIChannel *ch);
 
 static void reset_generator_overrides(SS_MIDIChannel *ch) {
 	for(int i = 0; i < SS_GEN_COUNT; i++)
@@ -144,7 +145,7 @@ void ss_channel_reset_drum_params(SS_MIDIChannel *ch) {
 	/* The drum parameters can be locked against MIDI/API edits. */
 	if(ch->synth && ch->synth->system_params.drum_lock) return;
 	/* Initialize drum params to defaults */
-	bool is_xg = ch->synth && ch->synth->midi_params.system == SS_SYSTEM_XG;
+	bool is_xg = ss_channel_get_system(ch) == SS_SYSTEM_XG;
 	for(int k = 0; k < 128; k++) {
 		ch->drum_params[k].pitch = 0.0f;
 		ch->drum_params[k].gain = 1.0f;
@@ -184,7 +185,7 @@ void ss_user_drum_set_reset(SS_UserDrumSet *s) {
 static void reset_portamento(SS_MIDIChannel *ch) {
 	if(ch->locked_controllers[SS_MIDCON_PORTAMENTO_CONTROL]) return;
 
-	if(ch->synth && ch->synth->midi_params.system == SS_SYSTEM_XG) {
+	if(ss_channel_get_system(ch) == SS_SYSTEM_XG) {
 		ch->last_note = 60;
 	} else {
 		ch->last_note = -1;
@@ -285,7 +286,7 @@ void ss_channel_reset_internal(SS_MIDIChannel *ch) {
 	 * the bank setDrums moves to the drum bank.  getDefaultBank is 121 for
 	 * GM2 (its part 10 goes melodic there) and 0 for everything else. */
 	if(ch->synth && !ch->system_params.preset_lock) {
-		ch->bank_msb = (uint8_t)ss_default_bank_for_system(ch->synth->midi_params.system);
+		ch->bank_msb = (uint8_t)ss_default_bank_for_system(ss_channel_get_system(ch));
 		ch->bank_lsb = 0;
 	}
 	ch->midi_controllers[SS_MIDCON_BANK_SELECT] = (int16_t)(ch->bank_msb << 7);

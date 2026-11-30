@@ -79,16 +79,22 @@ void ss_channel_set_drum_flag(SS_MIDIChannel *ch, bool is_drum) {
 	ss_channel_update_internal_params(ch);
 }
 
+/* Upstream's channelSystem getter: while the preset is locked, the system
+ * captured at lock time stays in effect. */
+SS_MIDISystem ss_channel_get_system(const SS_MIDIChannel *ch) {
+	if(ch->system_params.preset_lock) return ch->system_params.locked_system;
+	return ch->synth ? ch->synth->midi_params.system : SS_SYSTEM_GS;
+}
+
 /* Only XG protects its drum part: GM2 lets part 10 turn melodic with bank 121. */
 bool ss_channel_refuses_melodic_part(const SS_MIDIChannel *ch) {
 	return (ch->channel_number % 16) == 9 &&
-	       ch->synth && ch->synth->midi_params.system == SS_SYSTEM_XG;
+	       ss_channel_get_system(ch) == SS_SYSTEM_XG;
 }
 
 void ss_channel_set_drums(SS_MIDIChannel *ch, bool is_drum) {
 	if(ch->system_params.preset_lock) return;
-	const SS_MIDISystem system = ch->synth ? ch->synth->midi_params.system
-	                                       : SS_SYSTEM_GS;
+	const SS_MIDISystem system = ss_channel_get_system(ch);
 	if(ss_midi_system_is_xg_family(system)) {
 		/* XG and GM2 choose drums by the bank alone: a leftover GM/GS request
 		 * would force drums onto whatever bank comes next. */
@@ -117,8 +123,7 @@ void ss_channel_set_drums(SS_MIDIChannel *ch, bool is_drum) {
  * messages alike: 0 is melodic, anything else is a drum part. */
 void ss_channel_set_part_mode(SS_MIDIChannel *ch, int value) {
 	const bool is_drum = (value != SS_MELODIC_MAP);
-	const SS_MIDISystem system = ch->synth ? ch->synth->midi_params.system
-	                                       : SS_SYSTEM_GS;
+	const SS_MIDISystem system = ss_channel_get_system(ch);
 	if(ss_midi_system_is_xg_family(system)) {
 		if(!is_drum && ss_channel_refuses_melodic_part(ch)) return;
 		ch->midi_params.drum_map = (uint8_t)value;

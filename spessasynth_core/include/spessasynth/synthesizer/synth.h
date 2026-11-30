@@ -467,6 +467,10 @@ typedef struct {
 	bool preset_lock; /* prevent program changes on this channel */
 	bool is_muted; /* whether the channel is muted */
 
+	/* The MIDI system in effect when preset_lock was set: channel system checks
+	 * keep using this while locked, not the live global system. */
+	SS_MIDISystem locked_system;
+
 	/* Shared with the synth: summed into the channel current_* aggregates. */
 	double gain; /* channel gain, 1 == 100% */
 	double pan; /* channel pan, -1 left .. 1 right */
