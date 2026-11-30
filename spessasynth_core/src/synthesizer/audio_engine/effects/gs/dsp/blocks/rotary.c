@@ -7,6 +7,7 @@
 #include "../hardware.h"
 #include "tremolo.h"
 
+#define _USE_MATH_DEFINES
 #include <math.h>
 
 /* The horn crossover's analog form, expanded from the hardware coefficients. */
