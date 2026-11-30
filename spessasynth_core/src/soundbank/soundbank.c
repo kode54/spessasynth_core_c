@@ -628,6 +628,15 @@ static bool modulator_applies_to_preset(uint16_t dest) {
 	return !generator_is_instrument_only(dest);
 }
 
+/* The generators whose values are a set of choices (upstream
+ * ENUMERATED_GENERATORS): a stored value outside the defined ones, from a
+ * later SFe version, counts as the default instead of the nearest one.
+ * sampleModes is not here: the voice maps any value outside 0 to 4 to 0. */
+static const SS_GeneratorType SS_ENUMERATED_GENERATORS[] = {
+	SS_GEN_FILTER_TYPE, SS_GEN_MOD_LFO_WAVEFORM,
+	SS_GEN_VIB_LFO_WAVEFORM, SS_GEN_IGNORE_NOTE_OFF
+};
+
 /* Of two identical modulators in a list the latter wins: drop every modulator
  * that has an identical later one (upstream Modulator.getLatestOnly). The copy
  * is shallow (curve pointers are shared), so compaction needs no freeing. */
@@ -808,6 +817,15 @@ size_t ss_preset_get_synthesis_data(const SS_BasicPreset *preset,
 				if(sum > 32767) sum = 32767;
 				if(sum < -32768) sum = -32768;
 				sd->generators[g] = (int16_t)sum;
+			}
+			/* Enumerations out of their stored range fall back to the default,
+			 * before any saturation the modulator compute applies. */
+			for(size_t e = 0; e < sizeof(SS_ENUMERATED_GENERATORS) /
+			                           sizeof(SS_ENUMERATED_GENERATORS[0]); e++) {
+				SS_GeneratorType t = SS_ENUMERATED_GENERATORS[e];
+				const SS_GeneratorLimit *lim = &SS_GENERATOR_LIMITS[t];
+				if(sd->generators[t] < lim->min || sd->generators[t] > lim->max)
+					sd->generators[t] = lim->def;
 			}
 			/* EMU initial attenuation correction: multiply by 0.4. All EMU sound
 			 * cards have this quirk; all SF2 editors and players emulate it.
