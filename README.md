@@ -7,15 +7,20 @@ _A powerful multipurpose SF2/DLS/MIDI library, now ported to C, through the magi
 
 It allows you to:
 
-- Play MIDI files using SF2/SF3/DLS files!
-- Read MIDI files!
-- Read SF2/SF3 files!
+- Play MIDI files using SF2/SF3/SF4/DLS files!
+- Read and write MIDI files!
+- Read SF2/SF3/SF4 files!
 - Read DLS files to a SF2 compatible structure!
 - [and more!](#current-features)
 
-### Synced with upstream's 4.3.0 update
+### Synced with upstream's 4.4.13 release
 
-We've put through a huge corpus of tests to ensure feature parity with upstream, down to 99% of differences being float32 rounding errors. The C API has not changed significantly, you'll only need rebuilds.
+The v4.4.x line has landed: full Yamaha XG (SysEx and all, with the effects accurately ported from S-YXG50), the complete
+GS insertion effect set including the equalizer, SFe4/SF4 bank reading, and a faster engine. An SFe 4.0 conformance suite
+plus a huge MIDI/SoundFont corpus keeps feature parity verified, down to 99% of differences being float32 rounding errors.
+The C API has grown alongside upstream's (the shared library SONAME is now 12), so existing code just needs rebuilds.
+See [Known differences from upstream](#known-differences-from-upstream) for the handful of places the port diverges or is
+still playing catch-up.
 
 **[Project site (consider giving it a star!)](https://github.com/kode54/spessasynth_core_c)**
 
@@ -74,13 +79,16 @@ We've put through a huge corpus of tests to ensure feature parity with upstream,
     - **Detects special articulator combinations:** _Such as vibratoLfoToPitch_
 - **Sound bank manager:** Stack multiple sound banks!
     - **Dynamically caches only samples which are utilized:** If you use the stdio reader, or if you use the callback reader implementation with backing that doesn't read the entire bank to memory, only samples which are actually used will be loaded, until the Sound Bank is unloaded.
-- **Unlimited channel count:** Your CPU is the limit! Though technically, it limits to whatever you set it to on startup.
+- **Many channels:** _16 channels per MIDI port, up to `SS_MIDI_PORT_COUNT` ports (4 by default) -- a fixed table sized at
+  compile time._
 - **Built-in, configurable effects:**
     - **Reverb:** _Multiple characters including delay and panning delay!_
     - **Chorus:** _Modulated delay lines with multiple presets!_
     - **Delay:** _Three delay lines for all of your delay needs!_
-    - **Insertion Effects:** _The ultimate effects, they can give your sounds a completely different character! (limited support)_
-    - **GS Compatible:** _MIDI files can configure the effects accurately!_
+    - **Full Yamaha XG effects:** _Reverb, chorus, variation and insertion effects, accurately ported from S-YXG50!_
+    - **Insertion Effects:** _The ultimate effects, they can give your sounds a completely different character! (all 64
+      SC-88Pro EFX types)_
+    - **GS and XG Compatible:** _MIDI files can configure the effects accurately!_
     - **Replaceable:** _Effects not to your liking? You can replace them with your own!_
 - **Excellent MIDI Standards Support:**
     - **MIDI Controller Support:** Default supported
@@ -104,13 +112,13 @@ We've put through a huge corpus of tests to ensure feature parity with upstream,
   channels!_
 - **Smart preloading:** Only preloads the samples used in the MIDI file for smooth playback _(down to key and
   velocity!)_ Though currently, bank support loads the entire bank to memory at once, this is planned for changing.
-- **Lyrics support:** _Add karaoke to your program!_ Maybe the port includes this.
+- **Lyrics support:** _Add karaoke to your program!_
 - **Raw lyrics available:** Decode in any encoding! _(Kanji? No problem!)_
-- **Loop points support:** _Ensures seamless loops!_ Should still work!
+- **Loop points support:** _Ensures seamless loops!_ Hard and soft loop types alike!
 
-### Read (but not yet Write) SoundFont and MIDI Files with Ease
+### Read and Write SoundFont and MIDI Files with Ease
 
-#### Read (and eventually write) MIDI files
+#### Read and write MIDI files
 
 - **Smart name detection:** _Handles incorrectly formatted and non-standard track names!_
 - **Raw name available:** Decode in any encoding! _(Kanji? No problem!)_
@@ -124,12 +132,11 @@ We've put through a huge corpus of tests to ensure feature parity with upstream,
 - **First note detection:** _Skip unnecessary silence at the start by jumping to the first note!_
 - **Lyrics support:** _Both regular MIDI and .kar files!_
 - ~~[Write MIDI files from scratch](https://spessasus.github.io/spessasynth_core/midi/creating-midi-files)~~
-- ~~Easy saving~~: ~~Save with~~
-  ~~just [one function!](https://spessasus.github.io/spessasynth_core/writing-files/midi#writemidi)~~
+- **Easy saving:** _Save with just one function!_ `ss_midi_write()`
 
 #### Read (and eventually maybe write) [RMID files with embedded sound banks](https://github.com/spessasus/sf2-rmidi-specification#readme)
 
-- **[Level 4](https://github.com/spessasus/sf2-rmidi-specification#level-4) compliance:** Reads and writes _everything!_
+- **[Level 4](https://github.com/spessasus/sf2-rmidi-specification#level-4) compliance:** _Reads_ _everything!_ (Writing is still on the to-do list.)
 - ~~Compression and trimming support: Reduce a MIDI file with a 1GB sound bank to as small as 5MB!~~
 - **DLS Version support:** _The original legacy format with bank offset detection!_
 - **Automatic bank shifting and validation:** Every sound bank _just works!_
@@ -137,10 +144,18 @@ We've put through a huge corpus of tests to ensure feature parity with upstream,
   encoding!)_
 - **Compatible with [Falcosoft Midi Player 6!](https://falcosoft.hu/softwares.html#midiplayer)**
 
+#### Read and play XMF files
+
+- **Read the eXtensible Music Format files:** _With embedded DLS sound banks!_ (DLS1, DLS2, DLS 2.2 and Mobile DLS)
+- **Compression support:** _Zlib compressed files can still be read!_
+- **Seamless integration:** _Read like RMIDI files!_
+
 #### Read (and eventually write) SoundFont2 files
 
 - **Easy info access:** _Just
   a [struct with nested string and data pointers](https://github.com/kode54/spessasynth_core_c/tree/main/spessasynth_core/include/spessasynth)_
+- **SFe support:** _Reads [SFe](https://spessasus.github.io/spessasynth_core/extra/sfe-format) extended banks, including
+  the SF4 format!_ (Writing them is planned!)
 - **Smart trimming:** Trim the sound bank to only include samples used in the MIDI _(down to key and velocity!)_ _Coming soonish!_
 - **SF3 conversion:** _Compress SoundFont2 files to SoundFont3 with variable quality!_ _Also planned!_
 
@@ -169,6 +184,14 @@ We've put through a huge corpus of tests to ensure feature parity with upstream,
 
 - Audio engine was originally written in pure TypeScript, but has been meticulously ported to C by the power of starting with vibes, working hard when that failed, and using a little vibe time for ages to find the dumbest of missing features compared to the original implementation.
 - [SF2 to DLS Conversion limits](https://spessasus.github.io/spessasynth_core/extra/dls-conversion-problem) _Coming soon!_
+
+### Known differences from upstream
+
+- **Sinc interpolator:** _The port keeps its own Tabula Sonora-derived sinc (half-kernel, double precision); upstream's newer `sinc.ts` is a different algorithm. Both default to hermite, so out-of-the-box behavior matches._
+- **Fixed channel table:** _Upstream grows its channel list on demand; the port allocates 16 × `SS_MIDI_PORT_COUNT` channels at compile time (64 by default), and SysEx port-select messages past the table target nothing._
+- **Writers still pending:** _Saving RMIDs, writing or converting SF2/SF3/DLS banks, and SF3 compression haven't been ported yet (plain MIDI saving works!)._
+- **Tracker modules:** _MOD/XM/S3M/IT playback hasn't been ported yet._
+- **MXMF:** _Plain and zlib-compressed XMF read fine; the zipped MXMF ringtone container doesn't._
 
 #### TODO
 
