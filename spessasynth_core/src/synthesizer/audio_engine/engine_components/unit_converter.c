@@ -117,38 +117,7 @@ double ss_centibel_attenuation_to_gain(double centibels) {
 	return (double)centibel_table[idx];
 }
 
-/* ── Modulator curve ─────────────────────────────────────────────────────── */
-
-/* Convex attack table (1000 entries), computed once at init. */
-static float convex_attack_table[1000];
-static bool convex_initialized = false;
-
-static void init_convex_table(void) {
-	if(convex_initialized) return;
-	/* Same SF2 log-based convex formula used in modulator_curves.ts / init_modcurve_table.
-	 * convex[i] = 1 - ((-400/960) * log10(i / 1000))
-	 * Matches: CONVEX_ATTACK[i] = getModulatorCurveValue(0, convex, i/1000)
-	 */
-	convex_attack_table[0] = 0.0f;
-	convex_attack_table[999] = 1.0f;
-	for(int i = 1; i < 999; i++) {
-		float x = (float)((-400.0 / 960.0) * log10((double)i / 1000.0));
-		float v = 1.0f - x;
-		if(v < 0.0f) v = 0.0f;
-		if(v > 1.0f) v = 1.0f;
-		convex_attack_table[i] = v;
-	}
-	convex_initialized = true;
-}
-
-double ss_convex_attack(int index_0_to_999) {
-	if(!convex_initialized) init_convex_table();
-	if(index_0_to_999 < 0) return 0.0;
-	if(index_0_to_999 >= 999) return 1.0;
-	return (double)convex_attack_table[index_0_to_999];
-}
-
-/* ── Modulator curves ───────────────────────────────────────────────────── */
+/* ── Modulator curves ───────────────────────────────────────────────── */
 
 static bool modcurve_initialized = false;
 
@@ -238,6 +207,38 @@ void init_modcurve_table(void) {
 		}
 	}
 	modcurve_initialized = true;
+}
+
+/* Convex attack table (1000 entries), computed once at init. */
+static float convex_attack_table[1000];
+static bool convex_initialized = false;
+
+static void init_convex_table(void) {
+	if(convex_initialized) return;
+	if(!modcurve_initialized) init_modcurve_table();
+	/* Upstream CONVEX_ATTACK resamples the 16384-point convex modulator
+	 * curve: table[i] = convex[trunc(i/1000*16384)], sampled slightly BELOW
+	 * each i/1000 point. Computing the closed form at exact i/1000 biases the
+	 * ramp high (up to 0.002 at the steep end) and drifts the phase of
+	 * pitch-driven mod envelopes; entry 999 is ~0.9998, not 1. The base curve
+	 * must be evaluated in double like upstream (its 16384-point table is a
+	 * Float32Array of double-computed values), NOT resampled from the
+	 * float-math modcurve table. */
+	convex_attack_table[0] = 0.0f;
+	for(int i = 1; i < 1000; i++) {
+		const int j = (int)(((double)i / 1000.0) * (double)MODULATOR_RESOLUTION);
+		double x = ((-200.0 * 2.0) / 960.0) * log10((double)j / (double)MODULATOR_RESOLUTION);
+		if(x > 1.0) x = 1.0;
+		convex_attack_table[i] = (float)(1.0 - x);
+	}
+	convex_initialized = true;
+}
+
+double ss_convex_attack(int index_0_to_999) {
+	if(!convex_initialized) init_convex_table();
+	if(index_0_to_999 < 0) index_0_to_999 = 0;
+	if(index_0_to_999 > 999) index_0_to_999 = 999;
+	return (double)convex_attack_table[index_0_to_999];
 }
 
 float ss_modcurve_get_value(int transform_type, SS_ModulatorCurveType curve_type, int index_0_to_16_383) {
