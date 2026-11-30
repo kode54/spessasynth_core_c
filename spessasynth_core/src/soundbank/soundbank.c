@@ -1245,6 +1245,39 @@ static SS_BasicPreset *select_patch_core(SelectablePreset *list, size_t count,
 		for(size_t i = 0; i < mel_count && !result; i++)
 			if(mel[i].msb == 0 && mel[i].lsb == bank_lsb) result = mel[i].p;
 	}
+	if(isXG && !result) {
+		/* Upstream 5ed1a26: a missing XG variation falls back to the program's
+		 * base voice, not to an unrelated voice carrying the same LSB on another
+		 * bank.  Testcase: th06_08.mid (the Kr.Palto47 MU2000EX one). */
+		/* SF2 stores one bank number, read as the MSB, so an XG variation may
+		 * sit there.  A program with variations on MSB 0 stores them by the LSB,
+		 * so its other MSBs are real banks; MSB 48, 64 and 126 are voice banks of
+		 * their own (extra voices, SFX and SFX kits in MU2000EX). */
+		bool sf2_variation = bank_msb == 0 &&
+		                     bank_lsb != 48 && bank_lsb != 64 && bank_lsb != 126;
+		if(sf2_variation) {
+			for(size_t i = 0; i < mel_count; i++)
+				if(mel[i].msb == 0 && mel[i].lsb != 0) { sf2_variation = false; break; }
+		}
+		/* BankSelectHacks.getDefaultBank: GM2 keeps its base voices on 121. */
+		const uint16_t default_bank = isGM2 ? 121 : 0;
+		if(sf2_variation) {
+			for(size_t i = 0; i < mel_count && !result; i++)
+				if(mel[i].msb == bank_lsb && mel[i].lsb == 0) result = mel[i].p;
+		}
+		if(!result && (bank_msb == 64 || bank_msb == 126)) {
+			for(size_t i = 0; i < mel_count && !result; i++)
+				if(mel[i].msb == bank_msb && mel[i].lsb == 0) result = mel[i].p;
+		}
+		if(!result) {
+			for(size_t i = 0; i < mel_count && !result; i++)
+				if(mel[i].msb == default_bank && mel[i].lsb == 0) result = mel[i].p;
+		}
+		if(!result) {
+			for(size_t i = 0; i < mel_count && !result; i++)
+				if(mel[i].msb == 0 && mel[i].lsb == 0) result = mel[i].p;
+		}
+	}
 	if(!result) {
 		for(size_t i = 0; i < mel_count && !result; i++)
 			if(isXG ? mel[i].lsb == bank_lsb : mel[i].msb == bank_msb)
