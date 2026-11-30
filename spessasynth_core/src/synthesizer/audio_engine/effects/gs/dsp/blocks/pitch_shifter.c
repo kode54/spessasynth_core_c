@@ -51,6 +51,7 @@ void ss_gs_pitch_shifter_init(SS_GSPitchShifter *p, double sample_rate,
 	ss_gs_delay_init(&p->line, len);
 	ss_gs_fo_init(&p->dcBlocker, sample_rate);
 	ss_gs_fo_highpass(&p->dcBlocker, SS_GS_DC_BLOCKER_HZ);
+	ss_gs_crossfade_init(&p->fade, sample_rate);
 	p->feedback = 0;
 	p->voices = voices;
 	ss_gs_pitch_shifter_clear(p);

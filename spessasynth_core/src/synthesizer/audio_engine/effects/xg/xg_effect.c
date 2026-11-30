@@ -146,9 +146,16 @@ static void thru_set(SS_XGEffectProcessor *self, int p, int v) { (void)self; (vo
 static void thru_process(SS_XGEffectProcessor *self,
                          const float *iL, const float *iR,
                          float *oL, float *oR, int n, bool ins) {
-	(void)self; (void)ins;
-	memcpy(oL, iL, (size_t)n * sizeof(float));
-	memcpy(oR, iR, (size_t)n * sizeof(float));
+	(void)self;
+	if(ins) {
+		/* Thru is bypass, not disabled */
+		memcpy(oL, iL, (size_t)n * sizeof(float));
+		memcpy(oR, iR, (size_t)n * sizeof(float));
+	} else {
+		/* As a system effect, upstream's THRU outputs silence. */
+		memset(oL, 0, (size_t)n * sizeof(float));
+		memset(oR, 0, (size_t)n * sizeof(float));
+	}
 }
 static void thru_free(SS_XGEffectProcessor *self) { free(self); }
 

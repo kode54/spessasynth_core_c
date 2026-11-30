@@ -103,8 +103,8 @@ static void dr_set_param(SS_InsertionProcessor *self, int p, int v) {
 	SS_DriveFX *e = (SS_DriveFX *)self;
 	const int idx = p - 0x03;
 	if(idx < 0 || idx >= 20) return;
-	if(idx == 0 && v > 3) return; /* drive */
-	if(idx == 1 && v > 1) return; /* amp type */
+	if(idx == 1 && v > 3) return; /* amp type */
+	if(idx == 2 && v > 1) return; /* amp switch */
 	if(v < 0 || v > 127) return;
 	e->parameters[idx] = (uint8_t)v;
 	dr_update(e);
