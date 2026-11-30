@@ -14,6 +14,7 @@
 #include <spessasynth_core/reverb.h>
 #include <spessasynth_core/soundbank.h>
 #include <spessasynth_core/xg_effect.h>
+#include <spessasynth_core/gs_equalizer.h>
 #else
 #include "../midi/midi_enums.h"
 #include "../soundbank/soundbank.h"

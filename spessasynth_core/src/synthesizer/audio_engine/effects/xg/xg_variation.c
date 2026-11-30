@@ -10,7 +10,12 @@
 
 #include "xg_dsp_creates.h"
 #include "xg_variation_program.h"
+
+#if __has_include(<spessasynth_core/xg_effect.h>)
+#include <spessasynth_core/xg_effect.h>
+#else
 #include "spessasynth/synthesizer/dsp/xg_effect.h"
+#endif
 
 #define REV_MEM 27187
 #define CHO_MEM 32768

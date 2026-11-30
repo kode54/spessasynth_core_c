@@ -14,7 +14,12 @@
 #include "xg_dsp_tables.h"
 #include "xg_er_tables.h"
 #include "xg_mono_presets.h"
+
+#if __has_include(<spessasynth_core/xg_effect.h>)
+#include <spessasynth_core/xg_effect.h>
+#else
 #include "spessasynth/synthesizer/dsp/xg_effect.h"
+#endif
 
 /* ── 3-BAND EQ ───────────────────────────────────────────────────────────── */
 

@@ -7,7 +7,11 @@
 #ifndef SS_XG_DSP_CREATES_H
 #define SS_XG_DSP_CREATES_H
 
+#if __has_include(<spessasynth_core/xg_effect.h>)
+#include <spessasynth_core/xg_effect.h>
+#else
 #include "spessasynth/synthesizer/dsp/xg_effect.h"
+#endif
 
 #ifdef __cplusplus
 extern "C" {

@@ -14,7 +14,12 @@
 #include "xg_dsp_tables.h"
 #include "xg_dist_tables.h"
 #include "xg_dist_presets.h"
+
+#if __has_include(<spessasynth_core/xg_effect.h>)
+#include <spessasynth_core/xg_effect.h>
+#else
 #include "spessasynth/synthesizer/dsp/xg_effect.h"
+#endif
 
 #define CLIP_HIGH (131071.0 / 32768.0)
 #define CLIP_LOW (-4.0)

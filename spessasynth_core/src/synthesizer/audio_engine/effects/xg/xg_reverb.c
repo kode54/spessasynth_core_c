@@ -15,7 +15,12 @@
 #include "xg_dsp_tables.h"
 #include "xg_reverb_tables.h"
 #include "xg_reverb_presets.h"
+
+#if __has_include(<spessasynth_core/xg_effect.h>)
+#include <spessasynth_core/xg_effect.h>
+#else
 #include "spessasynth/synthesizer/dsp/xg_effect.h"
+#endif
 
 #define REV_MEMORY_SIZE 27187
 #define CENTER_PAN 362.0

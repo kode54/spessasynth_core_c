@@ -5,7 +5,11 @@
  * transposed direct form II, low shelf feeding high shelf, per channel.
  */
 
+#if __has_include(<spessasynth_core/gs_equalizer.h>)
+#include <spessasynth_core/gs_equalizer.h>
+#else
 #include "spessasynth/synthesizer/dsp/gs_equalizer.h"
+#endif
 
 #define _USE_MATH_DEFINES
 #include <math.h>

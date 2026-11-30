@@ -24,8 +24,9 @@
 #include "spessasynth/soundbank/soundbank.h"
 #include "spessasynth/utils/file.h"
 #include "spessasynth/utils/riff_chunk.h"
-#include "modulator_curve.h"
 #endif
+
+#include "modulator_curve.h"
 
 /* ── Internal helpers ───────────────────────────────────────────────────── */
 

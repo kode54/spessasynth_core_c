@@ -13,7 +13,12 @@
 #include "xg_dsp_tables.h"
 #include "xg_filter_tables.h"
 #include "xg_filter_presets.h"
+
+#if __has_include(<spessasynth_core/xg_effect.h>)
+#include <spessasynth_core/xg_effect.h>
+#else
 #include "spessasynth/synthesizer/dsp/xg_effect.h"
+#endif
 
 /* ── KARAOKE ─────────────────────────────────────────────────────────────── */
 

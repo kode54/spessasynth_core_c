@@ -15,7 +15,12 @@
 #include "xg_dsp_tables.h"
 #include "xg_delay_tables.h"
 #include "xg_delay_presets.h"
+
+#if __has_include(<spessasynth_core/xg_effect.h>)
+#include <spessasynth_core/xg_effect.h>
+#else
 #include "spessasynth/synthesizer/dsp/xg_effect.h"
+#endif
 
 #define LEFT_BASE 0x3a
 #define RIGHT_BASE 0x3b

@@ -12,7 +12,12 @@
 #include "xg_variation_program.h"
 #include "xg_dsp_tables.h"
 #include "xg_var0_presets.h"
+
+#if __has_include(<spessasynth_core/xg_effect.h>)
+#include <spessasynth_core/xg_effect.h>
+#else
 #include "spessasynth/synthesizer/dsp/xg_effect.h"
+#endif
 
 static const uint8_t LIST_SHAPE_A[] = { 0x72, 0x71, 0x6f, 0x73 };
 static const uint8_t LIST_SHAPE_B[] = { 0x7c, 0x7b, 0x7a, 0x7d };
