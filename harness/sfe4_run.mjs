@@ -50,7 +50,6 @@ const KNOWN_DSP_GAP = new Set([
     10, // generator DSP: centibel attenuation, filter types, maxFilterFc, env2, delayVoice...
     20, // modulator curve/matrix DSP
     30, // DMOD default modulators in centibels (loads fine; amount scaling diverges)
-    40, // send level DSP
     50, // MIDI CC behavior DSP
     60, // bank select / preset selection DSP
     64, // XG bank select fallback DSP

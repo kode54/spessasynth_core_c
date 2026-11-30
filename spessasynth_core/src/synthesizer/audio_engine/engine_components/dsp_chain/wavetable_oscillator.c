@@ -368,9 +368,10 @@ bool ss_wavetable_get_sample(SS_Voice *v, double *out, int count,
                              SS_InterpolationType interp) {
 	double step = v->current_tuning_calculated * (double)v->sample.playback_step;
 
-	if(step == 1.0) {
-		return get_sample_nearest(v, out, count, step);
-	}
+	/* No shortcut for step == 1.0: the nearest path reads one more sample at
+	 * the end of a non-looped sample than the interpolated paths do, so at
+	 * unit step it must still run the configured interpolation (upstream has
+	 * no such branch; the click was audible on one-shot 48 kHz samples). */
 	switch(interp) {
 		case SS_INTERP_SINC:
 			return get_sample_sinc(v, out, count, step);
