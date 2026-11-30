@@ -28,7 +28,7 @@ still playing catch-up.
 
 ### Made with spessasynth_core_c
 
-- [Cog, an audio file player for macOS](https://cog.losno.co)
+- [Cog, an audio file player for macOS and iOS](https://cog.losno.co)
 - [XPCog, the cross platform rewrite of Cog for Windows and Linux](https://cog.losno.co/xpcog)
 
 ### Documentation
