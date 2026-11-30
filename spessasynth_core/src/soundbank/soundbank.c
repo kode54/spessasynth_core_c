@@ -1132,7 +1132,9 @@ static SS_BasicPreset *select_patch_core(SelectablePreset *list, size_t count,
                                          uint16_t bank_lsb, int midi_system,
                                          bool is_drum_channel, bool channel10) {
 	if(count == 0) return NULL;
-	const bool isXG = midi_system == SS_SYSTEM_XG;
+	/* Upstream's BankSelectHacks.isSystemXG: GM2 selects presets by bank
+	 * number exactly like XG does, only the drum/default banks differ. */
+	const bool isXG = midi_system == SS_SYSTEM_XG || midi_system == SS_SYSTEM_GM2;
 	const bool isGM2 = midi_system == SS_SYSTEM_GM2;
 	if(is_drum_channel && isXG) {
 		is_drum_channel = false;
@@ -1140,7 +1142,11 @@ static SS_BasicPreset *select_patch_core(SelectablePreset *list, size_t count,
 		bank_msb = isGM2 ? 120 : 127;
 	}
 	const bool xgDrums = ss_bank_msb_is_xg_drum(bank_msb) && isXG;
-	const bool xgDrumFallback = xgDrums || (channel10 && isXG && bank_msb == 126);
+	/* The part-10 SFX-kit (MSB 126) drum fallback is XG-only: GM2 part 10
+	 * may turn melodic, so only the actual XG mode forces drums there. */
+	const bool xgDrumFallback = xgDrums ||
+	                            (channel10 && midi_system == SS_SYSTEM_XG &&
+	                             bank_msb == 126);
 
 	/* Exact match; melodic "MT" presets on bank 127 only count as XG drums
 	 * when the preset declares itself a drum. */

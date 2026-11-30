@@ -62,6 +62,12 @@ void ss_sysex_roland(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 					return;
 				}
 
+				/* GM only receives the mode messages (the GS mode set below);
+				 * every other GS parameter, part mode included, is ignored
+				 * while the system is GM. */
+				if(proc->midi_params.system == SS_SYSTEM_GM &&
+				   !(a1 == 0x40 && a2 == 0x00 && a3 == 0x7f)) return;
+
 				/* User drum set parameter (address 21 dd kk). */
 				if(a1 == 0x21) {
 					/* userDrumLock, not drumLock: locking a part's drum parameters
