@@ -101,7 +101,9 @@ void ss_sysex_roland(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 				}
 
 				/* Patch parameter */
-				if(a1 == 0x40) {
+				if(a1 == 0x40 || a1 == 0x50) {
+					/* 50 means BLOCK B (+16 channels). Testcase: 95043-2.KYC.mid */
+					if(a1 == 0x50) channel_offset += 16;
 					/* System parameter */
 					if(a2 == 0x00) {
 						switch(a3) {

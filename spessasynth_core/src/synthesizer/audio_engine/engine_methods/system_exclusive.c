@@ -32,6 +32,10 @@ void ss_processor_sysex(SS_Processor *proc, const uint8_t *data, size_t len, dou
 
 	uint8_t manufacturer = data[0];
 
+	/* Device ID gate: -1 accepts all (the default), 0x7f is broadcast. */
+	if(proc->system_params.device_id != -1 && len >= 2 &&
+	   data[1] != 0x7f && proc->system_params.device_id != (int)data[1]) return;
+
 	switch(manufacturer) {
 		/* ── Universal Non-Realtime / Realtime ────────────────────────────── */
 		case 0x7e: /* Non-realtime */
@@ -51,6 +55,10 @@ void ss_processor_sysex(SS_Processor *proc, const uint8_t *data, size_t len, dou
 
 		/* ── Port select (Falcosoft MIDI Player) ──────────────────────────── */
 		/* https://www.vogons.org/viewtopic.php?p=1404746#p1404746 */
+		/* Upstream grows its channel list in 16-channel steps here; the C port
+		 * keeps a fixed SS_CHANNEL_COUNT * SS_MIDI_PORT_COUNT table, so offsets
+		 * past the table simply target no channel (the per-message bounds guards
+		 * drop them). */
 		case 0xf5: {
 			if(len < 2) return;
 			proc->port_select_channel_offset = (data[1] - 1) * 16;
