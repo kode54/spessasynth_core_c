@@ -193,6 +193,7 @@ still playing catch-up.
 - **Writers still pending:** _Saving RMIDs, writing or converting SF2/SF3/DLS banks, and SF3 compression haven't been ported yet (plain MIDI saving works!)._
 - **Tracker modules:** _MOD/XM/S3M/IT playback hasn't been ported yet._
 - **MXMF:** _Plain and zlib-compressed XMF read fine; the zipped MXMF ringtone container doesn't._
+- **More permissive loading:** _The port opens the example HMI, XMI and MUS files that upstream 4.4.13 rejects._
 
 #### TODO
 
