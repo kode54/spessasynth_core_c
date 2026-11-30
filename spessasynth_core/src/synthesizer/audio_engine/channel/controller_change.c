@@ -73,6 +73,9 @@ void ss_channel_set_tuning(SS_MIDIChannel *ch, double cents) {
 
 void ss_channel_set_modulation_depth(SS_MIDIChannel *ch, double cents) {
 	ss_channel_set_custom_controller(ch, SS_CUSTOM_CTRL_MODULATION_MULTIPLIER, cents / 50.0);
+	/* Sounding voices follow RPN 5 through the Modulation Depth Range source. */
+	ss_channel_compute_modulators_for(ch, ch->synth ? ch->synth->current_time : 0.0,
+	                                   0, SS_MODSRC_MODULATION_DEPTH_RANGE);
 }
 
 void ss_channel_controller(SS_MIDIChannel *ch, int cc, int val, double time) {
@@ -105,21 +108,37 @@ void ss_channel_controller(SS_MIDIChannel *ch, int cc, int val, double time) {
 	                                       : SS_SYSTEM_GS;
 
 	switch(cc) {
-		case SS_MIDCON_ALL_NOTES_OFF: /* all notes off */
+		/* Omni and mono mode messages act as All Notes Off too, as MIDI 1.0
+		 * asks (SFe 4.0, section 11.5): the notes are released, not cut. */
+		case SS_MIDCON_ALL_NOTES_OFF:
+		case SS_MIDCON_OMNI_MODE_OFF:
+		case SS_MIDCON_OMNI_MODE_ON:
+		case SS_MIDCON_MONO_MODE_ON:
+		case SS_MIDCON_POLY_MODE_ON:
 			ss_channel_all_notes_off(ch, time);
+			/* The mode changes after the notes off, so they follow the previous mode */
+			if(cc == SS_MIDCON_POLY_MODE_ON) {
+				if(!ch->midi_params.poly_mode) {
+					ch->midi_params.poly_mode = true;
+					/* A mode switch starts mono mode fresh, without a note to
+					 * take over; re-sending the same mode keeps the held note. */
+					ch->last_mono_note = -1;
+				}
+			} else if(cc == SS_MIDCON_MONO_MODE_ON) {
+				if(ch->midi_params.poly_mode) {
+					ch->midi_params.poly_mode = false;
+					ch->last_mono_note = -1;
+				}
+			}
 			break;
 		case SS_MIDCON_ALL_SOUND_OFF: /* all sound off */
 			ss_channel_all_sound_off(ch);
 			break;
 
-		case SS_MIDCON_POLY_MODE_ON:
-			ss_channel_all_sound_off(ch);
-			ch->midi_params.poly_mode = true;
-			break;
-
-		case SS_MIDCON_MONO_MODE_ON:
-			ss_channel_all_sound_off(ch);
-			ch->midi_params.poly_mode = false;
+		case SS_MIDCON_PAN:
+			/* Any explicit pan disables random pan. */
+			if(ch->midi_params.random_pan) ch->midi_params.random_pan = false;
+			ss_channel_compute_modulators_for(ch, time, 1, cc);
 			break;
 
 		case SS_MIDCON_BANK_SELECT:

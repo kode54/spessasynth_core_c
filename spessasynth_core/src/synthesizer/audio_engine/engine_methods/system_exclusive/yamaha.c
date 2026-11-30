@@ -23,6 +23,7 @@ extern void ss_channel_set_custom_controller(SS_MIDIChannel *ch, SS_CustomContro
 extern void ss_processor_event_emit(SS_Processor *proc, SS_SynthEventType type,
                                     int channel, int v1, int v2);
 extern void ss_channel_set_pitch_wheel_range(SS_MIDIChannel *ch, int value);
+extern void ss_channel_set_modulation_depth(SS_MIDIChannel *ch, double cents);
 
 /**
  * Handles a Yamaha XG system exclusive
@@ -221,8 +222,12 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 		SS_MIDIChannel *mch = proc->midi_channels[channel_idx];
 
 		/* XG controller matrix: six destinations per source (pitch, cutoff,
-		 * amplitude, LFO1 pitch/filter/amplitude). Tested against s-yxg50. */
-		if((a3 >= 0x1d && a3 <= 0x28) || (a3 >= 0x4d && a3 <= 0x58) ||
+		 * amplitude, LFO1 pitch/filter/amplitude). Tested against s-yxg50.
+		 * 0x20 and 0x23 sit inside the mod-wheel and pitch-wheel ranges but
+		 * are aliases (modulation depth range, bend pitch control), handled
+		 * in the switch below instead. */
+		if((a3 >= 0x1d && a3 <= 0x1f) || (a3 >= 0x21 && a3 <= 0x22) ||
+		   (a3 >= 0x24 && a3 <= 0x28) || (a3 >= 0x4d && a3 <= 0x58) ||
 		   (a3 >= 0x5a && a3 <= 0x5f) || (a3 >= 0x61 && a3 <= 0x66)) {
 			int start_addr;
 			SS_MatrixSource source;
@@ -258,11 +263,15 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 				ss_channel_program_change(mch, (int)data);
 				break;
 			case 0x04: /* Rx. channel */
-				mch->midi_params.rx_channel = (int)data + channel_offset;
+				mch->midi_params.rx_channel = data == 0x7f ? -1 : (int)data + channel_offset;
 				proc->custom_channel_numbers = proc->custom_channel_numbers || (mch->midi_params.rx_channel != mch->channel_number);
 				break;
 			case 0x05: /* Poly/mono mode */
-				mch->midi_params.poly_mode = (data == 1);
+				if(mch->midi_params.poly_mode != (data == 1)) {
+					mch->midi_params.poly_mode = (data == 1);
+					/* A mode switch starts mono mode fresh. */
+					mch->last_mono_note = -1;
+				}
 				break;
 			case 0x06: /* Same note number key on assign (assign mode) */
 				ss_channel_set_midi_parameter(mch, SS_CHANNEL_MIDI_ASSIGN_MODE,
@@ -332,6 +341,34 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 				break;
 			case 0x1c: /* Release time (CC72) */
 				ss_channel_controller(mch, SS_MIDCON_RELEASE_TIME, (int)data, t);
+				break;
+			case 0x20: /* MW LFO PMOD depth — alias to modulation depth range.
+				          XG engines stop at about 200 cents (measured on S-YXG50). */
+				ss_channel_set_modulation_depth(mch,
+				    (double)((int)(6.4 * (double)(data > 40 ? 40 : data) + 0.5)) / 1.28);
+				break;
+			case 0x23: /* Bend pitch control — a control below center gives no bend. */
+				{
+					int range = (int)data - 64;
+					if(range < 0) range = 0;
+					if(range > 24) range = 24;
+					ss_channel_set_pitch_wheel_range(mch, range * 128);
+				}
+				break;
+			case 0x59: /* AC1 controller number */
+				mch->midi_params.cc1 = (int)data;
+				ss_channel_recompute_matrix(mch);
+				break;
+			case 0x60: /* AC2 controller number */
+				mch->midi_params.cc2 = (int)data;
+				ss_channel_recompute_matrix(mch);
+				break;
+			case 0x67: /* Portamento switch */
+				ss_channel_controller(mch, SS_MIDCON_PORTAMENTO_ON_OFF,
+				                      data == 1 ? 127 : 0, t);
+				break;
+			case 0x68: /* Portamento time */
+				ss_channel_controller(mch, SS_MIDCON_PORTAMENTO_TIME, (int)data, t);
 				break;
 		}
 		return;

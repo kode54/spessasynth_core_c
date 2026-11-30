@@ -97,7 +97,7 @@ void ss_channel_note_off(SS_MIDIChannel *ch, int note, double time) {
 
 	if(note >= 0 && note < 128) ch->playing_notes[note] = false;
 
-	const bool mono = !ch->midi_params.poly_mode;
+	const bool mono = !ch->midi_params.poly_mode && !ch->drum_channel;
 	/* Mono mode overrides sustain */
 	bool sustained = ch->midi_controllers[64] >= 64 << 7 && !mono; /* CC64 sustain pedal */
 
@@ -163,18 +163,49 @@ void ss_channel_note_off(SS_MIDIChannel *ch, int note, double time) {
 	}
 }
 
-/* Upstream's stopAllNotes clears the note bookkeeping whether or not the
- * stop is forced, so a channel never resumes with stale ids or a phantom
- * held note. */
-static void channel_clear_note_state(SS_MIDIChannel *ch) {
+/* Upstream's stopAllNotes clears the note bookkeeping in both flavors, but
+ * only the forced flavor drops the mono takeover note: a graceful stop keeps
+ * it so the next key can take the voice over, like the Sound Canvas. */
+static void channel_clear_note_state(SS_MIDIChannel *ch, bool forced) {
 	memset(ch->note_on_id, 0, sizeof(ch->note_on_id));
 	memset(ch->note_off_id, 0, sizeof(ch->note_off_id));
 	memset(ch->playing_notes, 0, sizeof(ch->playing_notes));
-	ch->last_mono_note = -1;
+	if(forced) ch->last_mono_note = -1;
+}
+
+static void channel_add_sustained_voice(SS_MIDIChannel *ch, SS_Voice *v) {
+	if(ch->sustained_count >= ch->sustained_capacity) {
+		size_t nc = ch->sustained_capacity + 8;
+		SS_Voice **tmp = (SS_Voice **)realloc(ch->sustained_voices,
+		                                      nc * sizeof(SS_Voice *));
+		if(tmp) {
+			ch->sustained_voices = tmp;
+			ch->sustained_capacity = nc;
+		}
+	}
+	if(ch->sustained_count < ch->sustained_capacity)
+		ch->sustained_voices[ch->sustained_count++] = v;
 }
 
 void ss_channel_all_notes_off(SS_MIDIChannel *ch, double time) {
-	channel_clear_note_state(ch);
+	/* All Notes Off acts as a note off for every key, so the sustain pedal
+	 * holds the voices and releases them when it lifts (SFe 4.0, section
+	 * 11.5).  Drum parts ignore mono mode, so the pedal holds there too. */
+	if(ch->midi_controllers[SS_MIDCON_SUSTAIN_PEDAL] >= (64 << 7) &&
+	   (ch->midi_params.poly_mode || ch->drum_channel)) {
+		channel_clear_note_state(ch, false);
+		for(size_t i = 0; i < ch->voice_count; i++) {
+			SS_Voice *v = ch->voices[i];
+			if(!v->is_active) continue;
+			/* Voices that ignore note off are not held, so they get released */
+			if(v->modulated_generators[SS_GEN_IGNORE_NOTE_OFF] != 0)
+				ss_voice_release(v, time, SS_MIN_NOTE_LENGTH);
+			else if(!v->is_in_release)
+				channel_add_sustained_voice(ch, v);
+		}
+		return;
+	}
+	channel_clear_note_state(ch, false);
 	/* Every active voice is released, including ones already releasing:
 	 * upstream's stopAllNotes checks isActive only, and releaseVoice
 	 * overwrites releaseStartTime unconditionally.  Skipping the ones
@@ -190,7 +221,7 @@ void ss_channel_all_notes_off(SS_MIDIChannel *ch, double time) {
 }
 
 void ss_channel_all_sound_off(SS_MIDIChannel *ch) {
-	channel_clear_note_state(ch);
+	channel_clear_note_state(ch, true);
 	for(size_t i = 0; i < ch->voice_count; i++)
 		ch->voices[i]->is_active = false;
 	ss_channel_remove_finished_voices(ch);

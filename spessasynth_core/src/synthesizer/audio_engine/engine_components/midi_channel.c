@@ -200,4 +200,8 @@ void ss_channel_pitch_wheel(SS_MIDIChannel *ch, int value, int midi_note, double
 
 void ss_channel_set_pitch_wheel_range(SS_MIDIChannel *ch, int value) {
 	ch->midi_controllers[NON_CC_INDEX_OFFSET + SS_MODSRC_PITCH_WHEEL_RANGE] = value;
+	/* Sounding voices follow RPN 0 through the Pitch Wheel Sensitivity source. */
+	if(ch->synth)
+		ss_channel_compute_modulators_for(ch, ch->synth->current_time, 0,
+		                                   SS_MODSRC_PITCH_WHEEL_RANGE);
 }

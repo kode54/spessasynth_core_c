@@ -49,9 +49,15 @@ void ss_channel_data_entry(SS_MIDIChannel *ch, double time) {
 				break;
 
 				/* Pitch bend range */
-			case SS_RPN_PITCH_WHEEL_RANGE:
-				ss_channel_set_pitch_wheel_range(ch, data_value);
+			case SS_RPN_PITCH_WHEEL_RANGE: {
+				/* MSB is semitones, LSB is cents (MIDI 1.0 and GM2).  The
+				 * modulator source indexes a 1/128-semitone table, so the
+				 * cents resolve to floor(range * 128). */
+				const double range = (double)(data_value >> 7) +
+				                     (double)(data_value & 0x7f) / 100.0;
+				ss_channel_set_pitch_wheel_range(ch, (int)floor(range * 128.0));
 				break;
+			}
 
 			case SS_RPN_COARSE_TUNING: {
 				/* Semitones, LSB discarded.  This is a key shift, not a tuning
@@ -87,6 +93,12 @@ void ss_channel_data_entry(SS_MIDIChannel *ch, double time) {
 
 	const int param_coarse = ch->midi_controllers[SS_MIDCON_NRPN_MSB] >> 7;
 	const int param_fine = ch->midi_controllers[SS_MIDCON_NRPN_LSB] >> 7;
+	if(param_coarse == 0x7f && param_fine == 0x7f) {
+		/* Hardcoded NRPN NULL to avoid AWE32 errors */
+		return;
+	}
+	/* GM ignores NRPN */
+	if(ch->synth && ch->synth->midi_params.system == SS_SYSTEM_GM) return;
 	const int data_coarse = data_value >> 7;
 	/* nrpnParamLock, with the per-channel override winning over the global
 	 * flag; it gates the part-parameter NRPNs below. */

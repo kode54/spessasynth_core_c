@@ -57,7 +57,10 @@ void ss_sysex_roland(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 				const uint8_t data = syx[7] > 127 ? 127 : syx[7];
 
 				/* SYSTEM MODE SET */
-				if(a1 == 0 && a2 == 0 && a3 == 0x7f && data == 0x00) {
+				if(a1 == 0 && a2 == 0 && a3 == 0x7f && (data == 0x00 || data == 0x01)) {
+					/* m = 1 (double module) also grows the part list to 32
+					 * upstream; the C port's channel count is fixed, but the
+					 * reset applies either way. */
 					ss_processor_system_reset_to(proc, SS_SYSTEM_GS);
 					return;
 				}
