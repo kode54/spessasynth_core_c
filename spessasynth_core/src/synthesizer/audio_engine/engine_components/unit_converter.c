@@ -33,12 +33,22 @@ static void init_timecent_table(void) {
 	timecent_initialized = true;
 }
 
-double ss_timecents_to_seconds(int timecents) {
+/* Unclamped conversion (upstream rawTimecentsToSeconds): only values at or
+ * below -32768 are instant; values outside the table fall back to pow. */
+double ss_raw_timecents_to_seconds(int timecents) {
 	if(!timecent_initialized) init_timecent_table();
-	if(timecents <= -32767) return 0.0;
-	if(timecents < TIMECENT_MIN) timecents = TIMECENT_MIN;
-	if(timecents > TIMECENT_MAX) timecents = TIMECENT_MAX;
+	if(timecents <= -32768) return 0.0;
+	if(timecents < TIMECENT_MIN || timecents > TIMECENT_MAX)
+		return pow(2.0, (double)timecents / 1200.0);
 	return (double)timecent_table[timecents - TIMECENT_MIN];
+}
+
+/* SFe 4.0 section 7.1: -32768 (or below, from a sum) is instant; anything
+ * above clamps to at least -12000, which is 1 ms. */
+double ss_timecents_to_seconds(int timecents) {
+	if(timecents <= -32768) return 0.0;
+	if(timecents < -12000) timecents = -12000;
+	return ss_raw_timecents_to_seconds(timecents);
 }
 
 /* ── Absolute cents -> Hz lookup table ────────────────────────────────────

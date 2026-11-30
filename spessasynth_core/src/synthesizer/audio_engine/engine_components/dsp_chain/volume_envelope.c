@@ -18,6 +18,7 @@
 
 /* Forward declarations of unit converter functions */
 extern double ss_timecents_to_seconds(int tc);
+extern double ss_raw_timecents_to_seconds(int tc);
 extern double ss_centibel_attenuation_to_gain(double db);
 
 #define CB_SILENCE 960.0
@@ -36,6 +37,14 @@ extern double ss_centibel_attenuation_to_gain(double db);
 
 static inline uint64_t timecents_to_samples(int tc, uint32_t sample_rate) {
 	double secs = ss_timecents_to_seconds(tc);
+	if(secs < 0.0) secs = 0.0;
+	return (uint64_t)(secs * (double)sample_rate);
+}
+
+/* Upstream rawTimecentsToSamples: no -12000 floor; used where the SFe spec
+ * applies key scaling to the unclamped time (decay, decay2, hold excursion). */
+static inline uint64_t raw_timecents_to_samples(int tc, uint32_t sample_rate) {
+	double secs = ss_raw_timecents_to_seconds(tc);
 	if(secs < 0.0) secs = 0.0;
 	return (uint64_t)(secs * (double)sample_rate);
 }
@@ -90,22 +99,28 @@ void ss_volume_envelope_recalculate(SS_Voice *v,
 	int key_num_addition = (60 - v->target_key) *
 	                       mod_gens[SS_GEN_KEYNUM_TO_VOL_ENV_DECAY];
 	const double fraction = env->sustain_cb / CB_SILENCE;
-	env->decay_duration = (uint64_t)(timecents_to_samples(mod_gens[SS_GEN_DECAY_VOL_ENV] + key_num_addition, env->sample_rate) * fraction);
+	env->decay_duration = (uint64_t)(raw_timecents_to_samples(mod_gens[SS_GEN_DECAY_VOL_ENV] + key_num_addition, env->sample_rate) * fraction);
 
 	/* Calculate absolute end times for the values */
 	env->delay_end = timecents_to_samples(mod_gens[SS_GEN_DELAY_VOL_ENV], env->sample_rate);
 	env->attack_end = env->attack_duration + env->delay_end;
 
-	/* Make sure to take keyNumToVolEnvHold into account! */
+	/* Make sure to take keyNumToVolEnvHold into account! -32768 is no hold,
+	 * the key excursion included; otherwise the hold clamps at -12000 before
+	 * the excursion (SFe 4.0, section 7.1). */
+	const int hold = mod_gens[SS_GEN_HOLD_VOL_ENV];
 	const int hold_excursion = (60 - v->target_key) * mod_gens[SS_GEN_KEYNUM_TO_VOL_ENV_HOLD];
-	env->hold_end = timecents_to_samples(mod_gens[SS_GEN_HOLD_VOL_ENV] + hold_excursion, env->sample_rate) + env->attack_end;
+	env->hold_end = (hold <= -32768 ? 0
+	                  : raw_timecents_to_samples((hold < -12000 ? -12000 : hold) + hold_excursion,
+	                                             env->sample_rate))
+	                + env->attack_end;
 
 	env->decay_end = env->decay_duration + env->hold_end;
 
 	/* Decay 2 (SFe): same rate convention and key scaling as decay, ramping
 	 * from sustain to sustain2. Zero length when there is no second decay. */
 	const double decay2_fraction = fabs(env->sustain2_cb - env->sustain_cb) / CB_SILENCE;
-	env->decay2_duration = (uint64_t)(timecents_to_samples(mod_gens[SS_GEN_DECAY2_VOL_ENV] + key_num_addition, env->sample_rate) * decay2_fraction);
+	env->decay2_duration = (uint64_t)(raw_timecents_to_samples(mod_gens[SS_GEN_DECAY2_VOL_ENV] + key_num_addition, env->sample_rate) * decay2_fraction);
 	env->decay2_end = env->decay2_duration + env->decay_end;
 
 	/* If the voice has no attack or delay time, set current db to peak */
@@ -157,7 +172,7 @@ void ss_volume_envelope_start_release(SS_Voice *v,
 		 */
 		const int key_num_addition = (60 - v->target_key) * mod_gens[SS_GEN_KEYNUM_TO_VOL_ENV_DECAY];
 
-		env->decay_duration = (uint64_t)(timecents_to_samples(mod_gens[SS_GEN_DECAY_VOL_ENV] + key_num_addition, env->sample_rate) * fraction);
+		env->decay_duration = (uint64_t)(raw_timecents_to_samples(mod_gens[SS_GEN_DECAY_VOL_ENV] + key_num_addition, env->sample_rate) * fraction);
 
 		double release_start_cb = CB_SILENCE;
 		switch(env->state) {

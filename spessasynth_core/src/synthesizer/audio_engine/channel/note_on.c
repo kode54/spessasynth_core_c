@@ -463,14 +463,20 @@ void ss_channel_note_on_ex(SS_MIDIChannel *ch, int note, int vel, double time, b
 		if(init_pan > 500.0) init_pan = 500.0;
 		voice->current_pan = init_pan;
 
+		/* Delayed voice start (SFe 4.0 §7.1.1 #87): everything below runs from
+		 * the delayed start time; -32768 (the default) is zero time. The value
+		 * is read once here at the note on (its modulators are then frozen). */
+		voice->start_time += ss_timecents_to_seconds(voice->modulated_generators[SS_GEN_DELAY_VOICE]);
+		const double voice_start = voice->start_time;
+
 		/* Recalculate the envelopes */
-		ss_volume_envelope_recalculate(voice, &voice->volume_env, voice->modulated_generators, voice->target_key, voice->is_in_release, voice->release_start_time, time);
-		ss_modulation_envelope_recalculate(&voice->modulation_env, &SS_MOD_ENV_GENERATORS, voice->modulated_generators, voice->target_key, voice->is_in_release, voice->release_start_time, time);
-		ss_modulation_envelope_recalculate(&voice->mod_env2, &SS_MOD_ENV_2_GENERATORS, voice->modulated_generators, voice->target_key, voice->is_in_release, voice->release_start_time, time);
+		ss_volume_envelope_recalculate(voice, &voice->volume_env, voice->modulated_generators, voice->target_key, voice->is_in_release, voice->release_start_time, voice_start);
+		ss_modulation_envelope_recalculate(&voice->modulation_env, &SS_MOD_ENV_GENERATORS, voice->modulated_generators, voice->target_key, voice->is_in_release, voice->release_start_time, voice_start);
+		ss_modulation_envelope_recalculate(&voice->mod_env2, &SS_MOD_ENV_2_GENERATORS, voice->modulated_generators, voice->target_key, voice->is_in_release, voice->release_start_time, voice_start);
 
 		/* Calculate LFO start times */
-		voice->vib_lfo_start_time = time + ss_timecents_to_seconds(voice->modulated_generators[SS_GEN_DELAY_VIB_LFO]);
-		voice->mod_lfo_start_time = time + ss_timecents_to_seconds(voice->modulated_generators[SS_GEN_DELAY_MOD_LFO]);
+		voice->vib_lfo_start_time = voice_start + ss_timecents_to_seconds(voice->modulated_generators[SS_GEN_DELAY_VIB_LFO]);
+		voice->mod_lfo_start_time = voice_start + ss_timecents_to_seconds(voice->modulated_generators[SS_GEN_DELAY_MOD_LFO]);
 
 		/* LFO fade-in and start phase (SFe). -32768 fade is zero time. */
 		voice->vib_lfo_fade = ss_timecents_to_seconds(voice->modulated_generators[SS_GEN_FADE_VIB_LFO]);
@@ -547,16 +553,18 @@ void ss_channel_note_on_ex(SS_MIDIChannel *ch, int note, int vel, double time, b
 		voice->portamento_from_key = porta_from_key;
 
 		/* Handle exclusive class: cut other voices in same class.
-		 * Only kill voices that have already been rendered in a prior
-		 * quantum — otherwise a stereo pair triggered by the same note-on
-		 * (e.g. hard-panned L/R drum samples sharing one exclusive class)
-		 * would release itself. */
+		 * Upstream applies this before the note's own voices exist, so the
+		 * own_voices_start boundary keeps a stereo pair (e.g. hard-panned
+		 * L/R drum samples sharing one class) from cutting itself. A same-
+		 * class voice whose start_time is still in the future (delayVoice)
+		 * never sounds upstream: retire it instead of releasing it. */
 		if(voice->exclusive_class > 0) {
-			for(size_t vi = 0; vi < ch->voice_count; vi++) {
+			for(size_t vi = 0; vi < own_voices_start; vi++) {
 				SS_Voice *ov = ch->voices[vi];
-				if(ov->is_active && ov->has_rendered &&
+				if(ov->is_active &&
 				   ov->exclusive_class == voice->exclusive_class) {
-					ss_voice_exclusive_release(ov, time);
+					if(ov->start_time > time) ov->is_active = false;
+					else ss_voice_exclusive_release(ov, time);
 				}
 			}
 		}

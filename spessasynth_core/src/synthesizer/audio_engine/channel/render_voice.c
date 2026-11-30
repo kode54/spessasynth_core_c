@@ -170,6 +170,9 @@ bool ss_voice_render(SS_Voice *v,
                      double vol_smoothing,
                      double filter_smoothing,
                      double pan_smoothing) {
+	/* Delayed voice start (SFe): nothing runs until the voice starts */
+	if(time_now < v->start_time) return true;
+
 	/* Trigger release if needed */
 	if(!v->is_in_release && time_now >= v->release_start_time) {
 		v->is_in_release = true;

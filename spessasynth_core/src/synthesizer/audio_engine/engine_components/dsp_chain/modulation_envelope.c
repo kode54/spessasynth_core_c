@@ -40,9 +40,12 @@ static double tc2Sec(double timecents) {
 	/* At such low values, buffer size of 128 may cause clicks in the lowpass filter
 	 * -10114 is the lowest for it to fit at least twice in 128 samples@44.1kHz
 	 * Testcase: MS_Basic-v0.2.1.sf2 Bass & Lead
+	 * Upstream uses the raw conversion here: the -12000 floor of timecentsToSeconds
+	 * does not apply, only the key-clamped hold excursion below re-introduces it.
 	 */
 	if(timecents <= -10114.0) return 0.0;
-	return ss_timecents_to_seconds((int)timecents);
+	extern double ss_raw_timecents_to_seconds(int tc);
+	return ss_raw_timecents_to_seconds((int)timecents);
 }
 
 void ss_modulation_envelope_recalculate(SS_ModulationEnvelope *env,
@@ -64,8 +67,12 @@ void ss_modulation_envelope_recalculate(SS_ModulationEnvelope *env,
 	double decay_time = tc2Sec((double)(mod_gens[gens->decay] + decay_key_exc));
 	env->decay_duration = decay_time * (1.0f - env->sustain_level);
 
+	/* -32768 is no hold, the key excursion included. Otherwise the hold is
+	 * clamped at -12000 before the excursion (like the volume envelope). */
+	const int hold = mod_gens[gens->hold];
 	int hold_key_exc = (60 - midi_note) * mod_gens[gens->key_num_to_hold];
-	env->hold_duration = tc2Sec((double)(hold_key_exc + mod_gens[gens->hold]));
+	env->hold_duration = (hold <= -32768) ? 0.0
+	                     : tc2Sec((double)((hold < -12000 ? -12000 : hold) + hold_key_exc));
 
 	int rel_tc = mod_gens[gens->release];
 	if(rel_tc < -7200) rel_tc = -7200;
