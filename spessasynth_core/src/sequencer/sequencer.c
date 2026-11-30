@@ -206,19 +206,23 @@ static void seek_reset_all_controllers(SS_SeekChannelState *cs) {
  *  ss_sequencer_is_lead_in.
  *
  *  No-op when the song starts on a note, or has no notes at all. */
+static void dispatch_reset(SS_Sequencer *seq);
+
 static void skip_lead_in(SS_Sequencer *seq) {
 	seq->lead_in_active = false;
-	if(!seq->skip_to_first_note_on) return;
 	SS_SequencerSong *song = current_song(seq);
-	if(!song || !song->midi) return;
-	size_t first = song->midi->first_note_on;
-	if(first == 0) return;
-
-	if(seq->callbacks.midi_command) {
-		seq->lead_in_active = true;
+	const size_t first = (song && song->midi) ? song->midi->first_note_on : 0;
+	if(seq->skip_to_first_note_on && first > 0 && !seq->callbacks.midi_command) {
+		/* The seek resets and replays the lead-up itself. */
+		ss_sequencer_set_tick(seq, first - 1);
 		return;
 	}
-	ss_sequencer_set_tick(seq, first - 1);
+	/* Upstream resets the synth on every song load (setTimeTo's
+	 * sendMIDIReset): a song starting on a note, callback playback and a
+	 * disabled skip all reset too, so nothing carries over from the
+	 * previous song. */
+	dispatch_reset(seq);
+	if(seq->skip_to_first_note_on && first > 0) seq->lead_in_active = true;
 }
 
 bool ss_sequencer_load_midi(SS_Sequencer *seq, SS_MIDIFile *midi) {
@@ -305,7 +309,6 @@ static void dispatch_voice_at_offset(SS_Sequencer *seq, const SS_MIDIMessage *e,
                                      int off, double t);
 static void dispatch_sysex_at_offset(SS_Sequencer *seq, const SS_MIDIMessage *e,
                                      int off, double t);
-static void dispatch_reset(SS_Sequencer *seq);
 static void dispatch_all_notes_off(SS_Sequencer *seq);
 
 /** Drop any active fade and restore the master volume the user had

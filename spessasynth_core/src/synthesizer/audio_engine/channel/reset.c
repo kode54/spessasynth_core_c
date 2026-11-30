@@ -155,7 +155,7 @@ void ss_channel_reset_drum_params(SS_MIDIChannel *ch) {
 		ch->drum_params[k].filter_resonance = -1;
 		ch->drum_params[k].reverb_gain = drum_params_reverb(k);
 		ch->drum_params[k].chorus_gain = is_xg ? drum_params_reverb(k) : 0.0f; /* Mirror reverb on XG only, GS has no chorus by default */
-		ch->drum_params[k].delay_gain = 0.0f; /* No drums have delay */
+		ch->drum_params[k].delay_gain = is_xg ? drum_params_reverb(k) : 0.0f; /* XG drums mirror reverb on variation too */
 		ch->drum_params[k].rx_note_on = true;
 		ch->drum_params[k].rx_note_off = false;
 	}
