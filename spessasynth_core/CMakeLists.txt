@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(spessasynth_core VERSION 4.4.13 LANGUAGES C)
+project(spessasynth_core VERSION 4.4.14 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -194,7 +194,7 @@ else()
     add_library(spessasynth STATIC ${SS_SOURCES})
 endif()
 
-set_target_properties(spessasynth PROPERTIES VERSION 4.4.13 SOVERSION 12)
+set_target_properties(spessasynth PROPERTIES VERSION 4.4.14 SOVERSION 12)
 
 target_include_directories(spessasynth
     PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

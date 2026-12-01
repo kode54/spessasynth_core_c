@@ -13,7 +13,7 @@ It allows you to:
 - Read DLS files to a SF2 compatible structure!
 - [and more!](#current-features)
 
-### Synced with upstream's 4.4.13 release
+### Synced with upstream's 4.4.14 release
 
 The v4.4.x line has landed: full Yamaha XG (SysEx and all, with the effects accurately ported from S-YXG50), the complete
 GS insertion effect set including the equalizer, SFe4/SF4 bank reading, and a faster engine. An SFe 4.0 conformance suite
@@ -193,7 +193,7 @@ still playing catch-up.
 - **Writers still pending:** _Saving RMIDs, writing or converting SF2/SF3/DLS banks, and SF3 compression haven't been ported yet (plain MIDI saving works!)._
 - **Tracker modules:** _MOD/XM/S3M/IT playback hasn't been ported yet._
 - **MXMF:** _Plain and zlib-compressed XMF read fine; the zipped MXMF ringtone container doesn't._
-- **More permissive loading:** _The port opens the example HMI, XMI and MUS files that upstream 4.4.13 rejects._
+- **More permissive loading:** _The port opens the example HMI, XMI and MUS files that upstream 4.4.14 rejects._
 
 #### TODO
 
