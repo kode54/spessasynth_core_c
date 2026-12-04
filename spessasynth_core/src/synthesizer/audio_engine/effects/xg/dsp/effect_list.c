@@ -13,6 +13,8 @@
 #include "effects/phasers.h"
 #include "effects/drives.h"
 #include "effects/auto_wah.h"
+#include "effects/symphonic.h"
+#include "effects/rotary_speaker.h"
 
 const SS_XGEffectEntry SS_XG_REVERB_TYPES[] = {
 	{ 0x0000, ss_xg_no_effect_new },
@@ -60,6 +62,8 @@ const SS_XGEffectEntry SS_XG_VARIATION_TYPES[] = {
 	{ 0x4300, ss_xg_flanger1_new },
 	{ 0x4301, ss_xg_flanger2_new },
 	{ 0x4308, ss_xg_flanger3_new },
+	{ 0x4400, ss_xg_symphonic_new },
+	{ 0x4500, ss_xg_rotary_speaker_new },
 	{ 0x4600, ss_xg_tremolo_new },
 	{ 0x4700, ss_xg_auto_pan_new },
 	{ 0x4800, ss_xg_phaser1_new },
@@ -90,6 +94,8 @@ const SS_XGEffectEntry SS_XG_INSERTION_TYPES[] = {
 	{ 0x4300, ss_xg_flanger1_new },
 	{ 0x4301, ss_xg_flanger2_new },
 	{ 0x4308, ss_xg_flanger3_new },
+	{ 0x4400, ss_xg_symphonic_new },
+	{ 0x4500, ss_xg_rotary_speaker_new },
 	{ 0x4600, ss_xg_tremolo_new },
 	{ 0x4700, ss_xg_auto_pan_new },
 	{ 0x4800, ss_xg_phaser1_new },
