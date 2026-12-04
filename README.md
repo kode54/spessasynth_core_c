@@ -15,7 +15,7 @@ It allows you to:
 
 ### Synced with upstream's 4.4.14 release
 
-The v4.4.x line has landed: full Yamaha XG (SysEx and all, with the effects accurately ported from S-YXG50), the complete
+The v4.4.x line has landed: full Yamaha XG (SysEx and all, with the effects modeled on the Yamaha MU2000), the complete
 GS insertion effect set including the equalizer, SFe4/SF4 bank reading, and a faster engine. An SFe 4.0 conformance suite
 plus a huge MIDI/SoundFont corpus keeps feature parity verified, down to 99% of differences being float32 rounding errors.
 The C API has grown alongside upstream's (the shared library SONAME is now 12), so existing code just needs rebuilds.
@@ -86,7 +86,7 @@ still playing catch-up.
     - **Reverb:** _Multiple characters including delay and panning delay!_
     - **Chorus:** _Modulated delay lines with multiple presets!_
     - **Delay:** _Three delay lines for all of your delay needs!_
-    - **Full Yamaha XG effects:** _Reverb, chorus, variation and insertion effects, accurately ported from S-YXG50!_
+    - **Full Yamaha XG effects:** _Reverb, chorus, variation and insertion effects, modeled on the Yamaha MU2000!_
     - **Insertion Effects:** _The ultimate effects, they can give your sounds a completely different character! (all 64
       SC-88Pro EFX types)_
     - **GS and XG Compatible:** _MIDI files can configure the effects accurately!_
@@ -193,7 +193,8 @@ still playing catch-up.
 - **Writers still pending:** _Saving RMIDs, writing or converting SF2/SF3/DLS banks, and SF3 compression haven't been ported yet (plain MIDI saving works!)._
 - **Tracker modules:** _MOD/XM/S3M/IT playback hasn't been ported yet._
 - **MXMF:** _Plain and zlib-compressed XMF read fine; the zipped MXMF ringtone container doesn't._
-- **More permissive loading:** _The port opens the example HMI, XMI and MUS files that upstream 4.4.14 rejects._
+- **More permissive loading:** _The port opens the example HMI, XMI and MUS files that upstream 4.4.13 rejects._
+- **XG effects model the MU2000, not bit-exact:** _Like upstream, the XG DSP aims to sound like the hardware rather than match it sample for sample. The MU2000-only types (pitch change, exciter, compressor, lo-fi) fall back to the LSB-0 type or THRU/NO EFFECT; the ~185 ms silence after a type select is not reproduced (the new type starts at once); and the MU2000's fixed-point low-level quirks are not kept._
 
 #### TODO
 
