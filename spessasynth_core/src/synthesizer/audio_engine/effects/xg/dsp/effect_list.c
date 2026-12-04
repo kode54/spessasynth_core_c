@@ -10,6 +10,9 @@
 #include "effects/delays.h"
 #include "effects/choruses.h"
 #include "effects/tremolo.h"
+#include "effects/phasers.h"
+#include "effects/drives.h"
+#include "effects/auto_wah.h"
 
 const SS_XGEffectEntry SS_XG_REVERB_TYPES[] = {
 	{ 0x0000, ss_xg_no_effect_new },
@@ -59,8 +62,14 @@ const SS_XGEffectEntry SS_XG_VARIATION_TYPES[] = {
 	{ 0x4308, ss_xg_flanger3_new },
 	{ 0x4600, ss_xg_tremolo_new },
 	{ 0x4700, ss_xg_auto_pan_new },
+	{ 0x4800, ss_xg_phaser1_new },
+	{ 0x4808, ss_xg_phaser2_new },
+	{ 0x4900, ss_xg_distortion_new },
+	{ 0x4A00, ss_xg_overdrive_new },
+	{ 0x4B00, ss_xg_amp_simulator_new },
 	{ 0x4C00, ss_xg_three_band_eq_new },
 	{ 0x4D00, ss_xg_two_band_eq_new },
+	{ 0x4E00, ss_xg_auto_wah_new },
 };
 const size_t SS_XG_VARIATION_TYPE_COUNT = sizeof(SS_XG_VARIATION_TYPES) / sizeof(SS_XG_VARIATION_TYPES[0]);
 
@@ -83,7 +92,13 @@ const SS_XGEffectEntry SS_XG_INSERTION_TYPES[] = {
 	{ 0x4308, ss_xg_flanger3_new },
 	{ 0x4600, ss_xg_tremolo_new },
 	{ 0x4700, ss_xg_auto_pan_new },
+	{ 0x4800, ss_xg_phaser1_new },
+	{ 0x4808, ss_xg_phaser2_new },
+	{ 0x4900, ss_xg_distortion_new },
+	{ 0x4A00, ss_xg_overdrive_new },
+	{ 0x4B00, ss_xg_amp_simulator_new },
 	{ 0x4C00, ss_xg_three_band_eq_new },
 	{ 0x4D00, ss_xg_two_band_eq_new },
+	{ 0x4E00, ss_xg_auto_wah_new },
 };
 const size_t SS_XG_INSERTION_TYPE_COUNT = sizeof(SS_XG_INSERTION_TYPES) / sizeof(SS_XG_INSERTION_TYPES[0]);

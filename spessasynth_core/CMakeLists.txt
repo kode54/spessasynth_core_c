@@ -87,6 +87,10 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/xg/dsp/effects/delays.c
     src/synthesizer/audio_engine/effects/xg/dsp/effects/choruses.c
     src/synthesizer/audio_engine/effects/xg/dsp/effects/tremolo.c
+    src/synthesizer/audio_engine/effects/xg/dsp/effects/sweep_effect.c
+    src/synthesizer/audio_engine/effects/xg/dsp/effects/drives.c
+    src/synthesizer/audio_engine/effects/xg/dsp/effects/phasers.c
+    src/synthesizer/audio_engine/effects/xg/dsp/effects/auto_wah.c
     src/synthesizer/audio_engine/effects/gs/equalizer.c
     src/synthesizer/audio_engine/effects/gs/chorus.c
     src/synthesizer/audio_engine/effects/gs/delay.c
