@@ -552,23 +552,6 @@ static void ss_processor_render_internal(SS_Processor *proc,
 	proc->current_time += (double)sample_count * proc->sample_time;
 }
 
-/* Mix a system effect's wet output into the stereo output with return gain
- * and equal-power pan (upstream system_effect.ts mixSystemEffect). */
-static void xg_mix_system(SS_XGEffectBlock *b, float *out_left, float *out_right,
-                          int start, int n) {
-	const double gain = b->return_level / 64.0;
-	int pan = b->pan;
-	if(pan < 1) pan = 1;
-	if(pan > 127) pan = 127;
-	const double real = (pan - 1) / 126.0;
-	const double gl = cos((M_PI / 2) * real) * gain;
-	const double gr = sin((M_PI / 2) * real) * gain;
-	for(int i = 0; i < n; i++) {
-		out_left[start + i] = (float)((double)out_left[start + i] + (double)b->output_left[i] * gl);
-		out_right[start + i] = (float)((double)out_right[start + i] + (double)b->output_right[i] * gr);
-	}
-}
-
 /* Insertion-assigned parts route their reverb/chorus sends globally from the
  * processed output (raw CC91/CC93), not per-voice in renderVoice. */
 static void xg_route_insertion_sends(SS_Processor *proc, const SS_MIDIChannel *ch,
@@ -702,16 +685,14 @@ static void ss_processor_render_xg(SS_Processor *proc,
 			proc->insertion_left[j] = (float)ch->output_left[j];
 			proc->insertion_right[j] = (float)ch->output_right[j];
 		}
-		if(ins->processor)
-			ins->processor->process(ins->processor, proc->insertion_left, proc->insertion_right,
-			                        ins->output_left, ins->output_right, n, true);
+		ss_xg_block_process_insertion(ins, proc->insertion_left, proc->insertion_right, n);
 		const double gain = proc->xg_variation_insertion
 		                    ? 1.0 : ch->midi_params.dry_level / 127.0;
 		for(int j = 0; j < n; j++) {
-			out_left[j] = (float)((double)out_left[j] + (double)ins->output_left[j] * gain);
-			out_right[j] = (float)((double)out_right[j] + (double)ins->output_right[j] * gain);
+			out_left[j] = (float)((double)out_left[j] + (double)proc->insertion_left[j] * gain);
+			out_right[j] = (float)((double)out_right[j] + (double)proc->insertion_right[j] * gain);
 		}
-		xg_route_insertion_sends(proc, ch, ins->output_left, ins->output_right, n);
+		xg_route_insertion_sends(proc, ch, proc->insertion_left, proc->insertion_right, n);
 	}
 
 	/* Variation in insertion mode is processed last as an insertion. */
@@ -725,59 +706,33 @@ static void ss_processor_render_xg(SS_Processor *proc,
 				proc->insertion_left[j] = (float)pch->output_left[j];
 				proc->insertion_right[j] = (float)pch->output_right[j];
 			}
-			if(v->processor)
-				v->processor->process(v->processor, proc->insertion_left, proc->insertion_right,
-				                      v->output_left, v->output_right, n, true);
+			ss_xg_block_process_insertion(v, proc->insertion_left, proc->insertion_right, n);
 			for(int j = 0; j < n; j++) {
-				out_left[j] = (float)((double)out_left[j] + (double)v->output_left[j]);
-				out_right[j] = (float)((double)out_right[j] + (double)v->output_right[j]);
+				out_left[j] = (float)((double)out_left[j] + (double)proc->insertion_left[j]);
+				out_right[j] = (float)((double)out_right[j] + (double)proc->insertion_right[j]);
 			}
-			xg_route_insertion_sends(proc, proc->midi_channels[part], v->output_left, v->output_right, n);
+			xg_route_insertion_sends(proc, proc->midi_channels[part], proc->insertion_left, proc->insertion_right, n);
 		}
 	} else {
 		/* Variation system feeds chorus and reverb, gated by its send levels
 		 * (gain send/64), independent of the return. */
 		SS_XGEffectBlock *v = proc->xg_variation;
-		if(v->processor)
-			v->processor->process(v->processor, proc->xg_variation_input_l, proc->xg_variation_input_r,
-			                      v->output_left, v->output_right, n, false);
-		xg_mix_system(v, out_left, out_right, 0, n);
-		if(v->send_to_reverb > 0) {
-			const double g = v->send_to_reverb / 64.0;
-			for(int j = 0; j < n; j++) {
-				proc->xg_reverb_input_l[j] = (float)((double)proc->xg_reverb_input_l[j] + (double)v->output_left[j] * g);
-				proc->xg_reverb_input_r[j] = (float)((double)proc->xg_reverb_input_r[j] + (double)v->output_right[j] * g);
-			}
-		}
-		if(v->send_to_chorus > 0) {
-			const double g = v->send_to_chorus / 64.0;
-			for(int j = 0; j < n; j++) {
-				proc->xg_chorus_input_l[j] = (float)((double)proc->xg_chorus_input_l[j] + (double)v->output_left[j] * g);
-				proc->xg_chorus_input_r[j] = (float)((double)proc->xg_chorus_input_r[j] + (double)v->output_right[j] * g);
-			}
-		}
+		ss_xg_block_process_system(v, proc->xg_variation_input_l, proc->xg_variation_input_r,
+		                           out_left, out_right, 0, n,
+		                           proc->xg_chorus_input_l, proc->xg_chorus_input_r,
+		                           proc->xg_reverb_input_l, proc->xg_reverb_input_r);
 	}
 
 	/* Chorus feeds reverb, gated by its send level (gain send/64). */
 	SS_XGEffectBlock *c = proc->xg_chorus;
-	if(c->processor)
-		c->processor->process(c->processor, proc->xg_chorus_input_l, proc->xg_chorus_input_r,
-		                      c->output_left, c->output_right, n, false);
-	xg_mix_system(c, out_left, out_right, 0, n);
-	if(c->send_to_reverb != 0) {
-		const double g = c->send_to_reverb / 64.0;
-		for(int j = 0; j < n; j++) {
-			proc->xg_reverb_input_l[j] = (float)((double)proc->xg_reverb_input_l[j] + (double)c->output_left[j] * g);
-			proc->xg_reverb_input_r[j] = (float)((double)proc->xg_reverb_input_r[j] + (double)c->output_right[j] * g);
-		}
-	}
+	ss_xg_block_process_system(c, proc->xg_chorus_input_l, proc->xg_chorus_input_r,
+	                           out_left, out_right, 0, n, NULL, NULL,
+	                           proc->xg_reverb_input_l, proc->xg_reverb_input_r);
 
 	/* Reverb last, straight to output. */
 	SS_XGEffectBlock *r = proc->xg_reverb;
-	if(r->processor)
-		r->processor->process(r->processor, proc->xg_reverb_input_l, proc->xg_reverb_input_r,
-		                      r->output_left, r->output_right, n, false);
-	xg_mix_system(r, out_left, out_right, 0, n);
+	ss_xg_block_process_system(r, proc->xg_reverb_input_l, proc->xg_reverb_input_r,
+	                           out_left, out_right, 0, n, NULL, NULL, NULL, NULL);
 }
 
 void ss_processor_render(SS_Processor *proc,

@@ -134,18 +134,6 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/gs/dsp/blocks/noise_generator.c
     src/synthesizer/audio_engine/effects/gs/dsp/blocks/reverb.c
     src/synthesizer/audio_engine/effects/gs/dsp/blocks/gate_reverb.c
-    src/synthesizer/audio_engine/effects/xg/xg_effect.c
-    src/synthesizer/audio_engine/effects/xg/xg_dsp_program.c
-    src/synthesizer/audio_engine/effects/xg/xg_reverb.c
-    src/synthesizer/audio_engine/effects/xg/xg_chorus.c
-    src/synthesizer/audio_engine/effects/xg/xg_variation_program.c
-    src/synthesizer/audio_engine/effects/xg/xg_delay.c
-    src/synthesizer/audio_engine/effects/xg/xg_tremolo.c
-    src/synthesizer/audio_engine/effects/xg/xg_modulation.c
-    src/synthesizer/audio_engine/effects/xg/xg_mono_effects.c
-    src/synthesizer/audio_engine/effects/xg/xg_distortion.c
-    src/synthesizer/audio_engine/effects/xg/xg_filter_effects.c
-    src/synthesizer/audio_engine/effects/xg/xg_variation.c
     src/synthesizer/audio_engine/effects/reverb/reverb.c
     src/synthesizer/audio_engine/effects/reverb/dattorro.c
     src/synthesizer/audio_engine/effects/insertion_list.c
@@ -231,7 +219,7 @@ else()
     add_library(spessasynth STATIC ${SS_SOURCES})
 endif()
 
-set_target_properties(spessasynth PROPERTIES VERSION 4.4.14 SOVERSION 12)
+set_target_properties(spessasynth PROPERTIES VERSION 4.4.14 SOVERSION 13)
 
 target_include_directories(spessasynth
     PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

@@ -114,12 +114,10 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 				break;
 			case 0x02: case 0x03: case 0x04: case 0x05: case 0x06:
 			case 0x07: case 0x08: case 0x09: case 0x0a: case 0x0b: /* Reverb params 0-9 */
-				if(proc->xg_reverb->processor)
-					proc->xg_reverb->processor->set_parameter(proc->xg_reverb->processor, a3 - 0x02, data);
+				ss_xg_block_set_parameter(proc->xg_reverb, a3 - 0x02, data);
 				break;
 			case 0x10: case 0x11: case 0x12: case 0x13: case 0x14: case 0x15: /* Reverb params 10-15 */
-				if(proc->xg_reverb->processor)
-					proc->xg_reverb->processor->set_parameter(proc->xg_reverb->processor, a3 - 0x06, data);
+				ss_xg_block_set_parameter(proc->xg_reverb, a3 - 0x06, data);
 				break;
 			case 0x20: /* Chorus type */
 				if(len >= 8)
@@ -136,12 +134,10 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 				break;
 			case 0x22: case 0x23: case 0x24: case 0x25: case 0x26:
 			case 0x27: case 0x28: case 0x29: case 0x2a: case 0x2b: /* Chorus params 0-9 */
-				if(proc->xg_chorus->processor)
-					proc->xg_chorus->processor->set_parameter(proc->xg_chorus->processor, a3 - 0x22, data);
+				ss_xg_block_set_parameter(proc->xg_chorus, a3 - 0x22, data);
 				break;
 			case 0x30: case 0x31: case 0x32: case 0x33: case 0x34: case 0x35: /* Chorus params 10-15 */
-				if(proc->xg_chorus->processor)
-					proc->xg_chorus->processor->set_parameter(proc->xg_chorus->processor, a3 - 0x26, data);
+				ss_xg_block_set_parameter(proc->xg_chorus, a3 - 0x26, data);
 				break;
 			case 0x40: /* Variation type */
 				if(len >= 8)
@@ -161,21 +157,20 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 				break;
 			case 0x5a: /* Variation connection: 0 = insertion, 1 = system */
 				proc->xg_variation_insertion = (data == 0);
+				ss_xg_block_set_insertion(proc->xg_variation, data == 0);
 				break;
 			case 0x5b: /* Variation part number */
 				/* No channel offset: the part number indexes the processor's
 				 * channel array directly, as upstream does. */
-				proc->xg_variation->part_number = (int)data;
+				ss_xg_block_set_part(proc->xg_variation, (int)data);
 				break;
 			case 0x42: case 0x44: case 0x46: case 0x48: case 0x4a:
 			case 0x4c: case 0x4e: case 0x50: case 0x52: case 0x54: /* Variation params 0-9 (14-bit) */
-				if(proc->xg_variation->processor && len >= 8)
-					proc->xg_variation->processor->set_parameter(proc->xg_variation->processor,
-						(a3 - 0x42) >> 1, ((int)data << 7) | syx[7]);
+				if(len >= 8)
+					ss_xg_block_set_parameter(proc->xg_variation, (a3 - 0x42) >> 1, ((int)data << 7) | syx[7]);
 				break;
 			case 0x70: case 0x71: case 0x72: case 0x73: case 0x74: case 0x75: /* Variation params 10-15 */
-				if(proc->xg_variation->processor)
-					proc->xg_variation->processor->set_parameter(proc->xg_variation->processor, a3 - 0x66, data);
+				ss_xg_block_set_parameter(proc->xg_variation, a3 - 0x66, data);
 				break;
 			default:
 				break;
@@ -201,7 +196,7 @@ void ss_sysex_yamaha(SS_Processor *proc, const uint8_t *syx, size_t len, double 
 				ss_xg_block_set_parameter(ins, a3 - 0x02, data);
 				break;
 			case 0x0c: /* Part number */
-				ins->part_number = (int)data;
+				ss_xg_block_set_part(ins, (int)data);
 				break;
 			case 0x20: case 0x21: case 0x22: case 0x23: case 0x24: case 0x25: /* Params 10-15 */
 				ss_xg_block_set_parameter(ins, a3 - 0x16, data);

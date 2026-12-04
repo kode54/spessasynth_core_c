@@ -14,7 +14,7 @@
 #include "effect_list.h"
 #include "../../dsp/delay_memory.h"
 
-typedef struct {
+typedef struct SS_XGBlockRunner {
 	SS_XGBlock block;
 	SS_XGEffect **effects;
 	uint32_t *types;

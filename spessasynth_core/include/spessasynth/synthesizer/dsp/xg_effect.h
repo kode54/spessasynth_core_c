@@ -1,10 +1,12 @@
 /*
  * xg_effect.h
- * The Yamaha XG effect framework. Port of upstream effects/xg/implementation/
- * {effect,effect_processor}.ts: a stereo effect processor (reverb, chorus,
- * variation and insertion all use it) and a block that owns a map of
- * processors, a shared delay memory and the output buffers, and does the
- * mixing/routing. XG effects are stereo, unlike the GS mono chain.
+ * The Yamaha XG effect blocks (MU2000 rewrite). A block owns the type runner
+ * (every type of the block over one shared delay memory) and the system-effect
+ * mixing: return gain, equal-power pan and sends. The variation and insertion
+ * blocks route a part and run in the insertion or system connection.
+ *
+ * Public interface of the replaceable XG effects. The type runner and the DSP
+ * blocks are internal; this header exposes the block handle and its mixing fields.
  */
 #ifndef SS_XG_EFFECT_H
 #define SS_XG_EFFECT_H
@@ -17,91 +19,48 @@
 extern "C" {
 #endif
 
-/* The raw stereo DSP for one XG effect type. process OVERWRITES the output;
- * is_insertion honors a Dry/Wet parameter, system mode is wet-only. */
-typedef struct SS_XGEffectProcessor {
-	uint32_t type; /* MSB<<8 | LSB */
-	void (*reset)(struct SS_XGEffectProcessor *self);
-	/* value is 14-bit for two-byte params, 7-bit for single-byte. */
-	void (*set_parameter)(struct SS_XGEffectProcessor *self, int param, int value);
-	void (*process)(struct SS_XGEffectProcessor *self,
-	                const float *input_left, const float *input_right,
-	                float *output_left, float *output_right,
-	                int sample_count, bool is_insertion);
-	void (*free)(struct SS_XGEffectProcessor *self);
-} SS_XGEffectProcessor;
+/* The internal type runner (effects/xg/dsp/effect_block.h). */
+struct SS_XGBlockRunner;
 
-/* Creates a processor; memory is the block's shared delay memory, variation
- * true for the variation/insertion blocks. */
-typedef SS_XGEffectProcessor *(*SS_XGEffectCreate)(double sample_rate,
-                                                   int max_buffer_size,
-                                                   float *memory,
-                                                   bool variation);
-
-typedef struct {
-	uint32_t type;
-	SS_XGEffectCreate create;
-	size_t memory_size; /* delay samples needed at 44.1 kHz */
-} SS_XGEffectEntry;
-
-/* A block: reverb, chorus, variation or one insertion unit. */
-typedef struct {
-	const SS_XGEffectEntry *entries;
-	size_t entry_count;
-	SS_XGEffectCreate fallback;
-	uint32_t default_type;
-	uint32_t type;
-	SS_XGEffectProcessor *processor;
-	float *memory;
-	size_t memory_length;
-	float *output_left;
-	float *output_right;
-	int max_buffer_size;
-	double sample_rate;
-	bool variation;
-	bool owns_processor;
-	/* System-effect mixing (reverb/chorus): return gain and equal-power pan. */
-	int return_level;
-	int pan;
-	/* Wet output sent to the next system effect (gain = send/64). Chorus has
-	 * send_to_reverb; variation has both. Default 0 (no feed). */
-	int send_to_reverb;
-	int send_to_chorus;
-	/* Variation/insertion routing. */
-	int part_number;
-	int connection; /* 0 insertion, 1 system */
-	int dry_level;
+/* A block: reverb, chorus, variation or one insertion unit. The mixing fields are
+ * public so the SysEx handlers can set them; the runner is internal. */
+typedef struct SS_XGEffectBlock {
+	struct SS_XGBlockRunner *runner;
+	int kind;                  /* SS_XGBlock: 0 reverb, 1 chorus, 2 variation, 3 insertion */
+	int return_level;          /* system return, 64 = unity */
+	int pan;                   /* system pan, 1-127, 64 = center */
+	int send_to_reverb;        /* wet send to the reverb block, 64 = -3 dB */
+	int send_to_chorus;        /* wet send to the chorus block */
+	int part_number;           /* variation/insertion: the part the block runs on */
+	bool insertion;            /* variation: insertion connection (true) vs system */
 } SS_XGEffectBlock;
 
-/* Allocate a block with an empty type map (Thru fallback); the DSP type maps
- * are installed by the XG effect port. */
-SS_XGEffectBlock *ss_xg_block_new(double sample_rate, int max_buffer_size, bool variation);
+/* The four blocks. Defaults: reverb HALL 1, chorus CHORUS 1, variation DELAY L,C,R
+ * (insertion), insertion DISTORTION. */
+SS_XGEffectBlock *ss_xg_reverb_block_new(double sample_rate, int max_buffer_size);
+SS_XGEffectBlock *ss_xg_chorus_block_new(double sample_rate, int max_buffer_size);
+SS_XGEffectBlock *ss_xg_variation_block_new(double sample_rate, int max_buffer_size);
+SS_XGEffectBlock *ss_xg_insertion_block_new(double sample_rate, int max_buffer_size);
 void ss_xg_block_destroy(SS_XGEffectBlock *b);
 
-void ss_xg_block_init(SS_XGEffectBlock *b, const SS_XGEffectEntry *entries,
-                      size_t entry_count, SS_XGEffectCreate fallback,
-                      uint32_t default_type, double sample_rate,
-                      int max_buffer_size, bool variation);
-void ss_xg_block_free(SS_XGEffectBlock *b);
 void ss_xg_block_set_type(SS_XGEffectBlock *b, uint32_t type);
-void ss_xg_block_reset(SS_XGEffectBlock *b);
+uint32_t ss_xg_block_get_type(const SS_XGEffectBlock *b);
 void ss_xg_block_set_parameter(SS_XGEffectBlock *b, int param, int value);
+void ss_xg_block_reset(SS_XGEffectBlock *b);
+void ss_xg_block_clear(SS_XGEffectBlock *b);
 
-/* The two universal processors. */
-SS_XGEffectProcessor *ss_xg_no_effect_create(double sr, int max_buf, float *memory, bool variation);
-SS_XGEffectProcessor *ss_xg_thru_create(double sr, int max_buf, float *memory, bool variation);
+/* Part routing: a part change clears the block (its old echo would play on with the
+ * next part). The variation's connection change clears too. */
+void ss_xg_block_set_part(SS_XGEffectBlock *b, int part);
+void ss_xg_block_set_insertion(SS_XGEffectBlock *b, bool insertion);
 
-/* The XG reverb block (17 S-YXG50 reverb types). */
-SS_XGEffectBlock *ss_xg_reverb_block_new(double sample_rate, int max_buffer_size);
-
-/* The XG chorus block (17 S-YXG50 chorus/celeste/flanger types). */
-SS_XGEffectBlock *ss_xg_chorus_block_new(double sample_rate, int max_buffer_size);
-
-/* The XG variation block (reverb/chorus/delay families; default DELAY L,C,R). */
-SS_XGEffectBlock *ss_xg_variation_block_new(double sample_rate, int max_buffer_size);
-
-/* The XG insertion block (EFFECT 2 list; default DISTORTION). */
-SS_XGEffectBlock *ss_xg_insertion_block_new(double sample_rate, int max_buffer_size);
+/* System connection: run wet, mix return/pan into the destination at startIndex, and
+ * send to the other blocks. chorus/reverb buffers may be NULL where there is no send. */
+void ss_xg_block_process_system(SS_XGEffectBlock *b, const float *iL, const float *iR,
+                                float *oL, float *oR, int startIndex, int n,
+                                float *chorusL, float *chorusR, float *reverbL, float *reverbR);
+/* Insertion connection: the effect output replaces the part's signal in place. */
+void ss_xg_block_process_insertion(SS_XGEffectBlock *b, float *iL, float *iR, int n);
 
 #ifdef __cplusplus
 }
