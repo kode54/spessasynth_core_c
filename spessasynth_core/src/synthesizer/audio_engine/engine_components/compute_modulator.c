@@ -132,15 +132,14 @@ static int16_t final_generator_value(int gen, double sum) {
 	return store_int16(sum);
 }
 
-/* Compute one modulator's own output and cache it on the modulator as a full
- * float (upstream modulatorValues is a Float64Array). Both recompute paths sum
- * these floats, so they agree. The cached value is this modulator's
- * contribution alone, never a running total. */
+/* Compute one modulator's own output and cache it on the modulator at full
+ * double precision (upstream modulatorValues is a Float64Array). The cached
+ * value is this modulator's contribution alone, never a running total. */
 static double compute_one_modulator(SS_Voice *v, const SS_MIDIChannel *ch,
                                     SS_Modulator *m) {
 	if(!m->transform_amount) {
-		m->current_value = 0.0f;
-		return 0.0f;
+		m->current_value = 0.0;
+		return 0.0;
 	}
 
 	double src = get_source_value(ch, v, m->source_enum, m->primary_curve);
@@ -151,7 +150,7 @@ static double compute_one_modulator(SS_Voice *v, const SS_MIDIChannel *ch,
 	if(m->transform_type == SS_MODTRANS_ABSOLUTE)
 		val = fabs(val);
 
-	m->current_value = (float)val;
+	m->current_value = val;
 	return val;
 }
 
