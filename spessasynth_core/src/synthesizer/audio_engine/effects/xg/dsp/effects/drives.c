@@ -167,7 +167,8 @@ typedef struct {
 } AmpType;
 static const AmpType AMP_TYPES[4] = {
 	{ {0, 0, 0.7, 1}, cab_off },
-	{ {355, 5000, 1.5, pow(10.0, -8.0 / 20)}, cab_stack },
+	/* MSVC rejects pow() in a static initializer (C2099); -8 dB precomputed. */
+	{ {355, 5000, 1.5, 0.39810717055349726}, cab_stack },
 	{ {280, 7000, 1.5, 1}, cab_combo },
 	{ {400, 2200, 0.7, 1}, cab_tube },
 };
