@@ -82,6 +82,7 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/xg/dsp/xg_effect.c
     src/synthesizer/audio_engine/effects/xg/dsp/effect_list.c
     src/synthesizer/audio_engine/effects/xg/dsp/effect_block.c
+    src/synthesizer/audio_engine/effects/xg/dsp/xg_blocks.c
     src/synthesizer/audio_engine/effects/xg/dsp/effects/universal.c
     src/synthesizer/audio_engine/effects/xg/dsp/effects/eq.c
     src/synthesizer/audio_engine/effects/xg/dsp/effects/delays.c
