@@ -3,8 +3,10 @@
  * Port of upstream
  * effects/gs/implementation/dsp/blocks/peaking_band.ts.
  */
-#include "peaking_band.h"
+#define _USE_MATH_DEFINES
 #include <math.h>
+
+#include "peaking_band.h"
 #include "first_order_filter.h"
 #include "../glue.h"
 #include "../peaking_table.h"
