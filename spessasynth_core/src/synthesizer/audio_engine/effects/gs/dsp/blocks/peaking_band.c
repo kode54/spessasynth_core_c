@@ -4,6 +4,7 @@
  * effects/gs/implementation/dsp/blocks/peaking_band.ts.
  */
 #include "peaking_band.h"
+#include <math.h>
 #include "first_order_filter.h"
 #include "../glue.h"
 #include "../peaking_table.h"
@@ -13,7 +14,9 @@ void ss_efx_peaking_init(SS_EFXPeaking *p, double sr) {
 }
 void ss_efx_peaking_set(SS_EFXPeaking *p, double freq, double lowerEdge, double gainDb) {
 	const double t = ss_gs_fo_prewarp(freq, p->biquad.sr);
-	const double edge = ss_gs_fo_prewarp(lowerEdge, p->biquad.sr);
+	/* Prewarping only spreads edges apart; keeping their ratio in Hz changes nothing
+	 * below the clamp, where a low rate can put both edges at 0.49 fs. */
+	const double edge = fmin(ss_gs_fo_prewarp(lowerEdge, p->biquad.sr), (t * lowerEdge) / freq);
 	ss_efx_biquad_peaking(&p->biquad, freq, t / ((t * t) / edge - edge), gainDb);
 }
 void ss_efx_peaking_entry(SS_EFXPeaking *p, int table, int q, int gain) {

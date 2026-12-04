@@ -62,8 +62,11 @@ static void wah_design(SS_EFXWah *w, double f, double s1) {
 		double low = sqrt(w32 * w32 + 0.25 * width * width) - 0.5 * width;
 		double high = low + width;
 		if(w->scale != 1) {
-			low = ss_gs_fo_prewarp((SS_GS_HARDWARE_RATE / M_PI) * atan(low), sr);
-			high = ss_gs_fo_prewarp((SS_GS_HARDWARE_RATE / M_PI) * atan(high), sr);
+			const double lowHz = (SS_GS_HARDWARE_RATE / M_PI) * atan(low);
+			const double highHz = (SS_GS_HARDWARE_RATE / M_PI) * atan(high);
+			low = ss_gs_fo_prewarp(lowHz, sr);
+			/* Keep the edges' ratio in Hz below the prewarp clamp (a band with no damping). */
+			high = fmax(ss_gs_fo_prewarp(highHz, sr), (low * highHz) / lowHz);
 		}
 		const double band = high - low;
 		ss_efx_biquad_analog(&w->filter, 0, (127.0 / 64) * band, 0, 1, band, low * high);

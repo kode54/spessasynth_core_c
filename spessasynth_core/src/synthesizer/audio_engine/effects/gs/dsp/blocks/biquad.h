@@ -1,17 +1,18 @@
 /*
  * biquad.h
- * A second order section, bilinear, transposed direct form II. Port of
- * upstream effects/gs/implementation/dsp/blocks/biquad.ts.
+ * The GS second order section. Post-refactor this is the shared topology-preserving
+ * SVF (effects/dsp/svf_section); the GS name and API are kept as a thin wrapper so the
+ * GS filter consumers (peaking band, shelves, wah, amp simulators, phaser) use it unchanged.
+ * Port of upstream effects/gs/implementation/dsp/blocks (biquad.ts removed in favor of SVFSection).
  */
 #ifndef SS_GS_BLOCKS_BIQUAD_H
 #define SS_GS_BLOCKS_BIQUAD_H
 
-#include <stdbool.h>
-#include <stddef.h>
-#include <stdint.h>
+#include "../../../dsp/svf_section.h"
 
 typedef struct {
-	double b0, b1, b2, a1, a2, s1, s2, sr;
+	SS_DSPSVF svf;
+	double sr;
 } SS_EFXBiquad;
 
 void ss_efx_biquad_init(SS_EFXBiquad *b, double sr);
