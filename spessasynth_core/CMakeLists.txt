@@ -59,6 +59,17 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/engine_components/dsp_chain/lowpass_filter.c
     src/synthesizer/audio_engine/engine_components/dsp_chain/modulation_envelope.c
     src/synthesizer/audio_engine/effects/delay_line.c
+    src/synthesizer/audio_engine/effects/dsp/first_order_filter.c
+    src/synthesizer/audio_engine/effects/dsp/svf_section.c
+    src/synthesizer/audio_engine/effects/dsp/state_variable_filter.c
+    src/synthesizer/audio_engine/effects/dsp/lfo.c
+    src/synthesizer/audio_engine/effects/dsp/kaiser.c
+    src/synthesizer/audio_engine/effects/dsp/oversampler.c
+    src/synthesizer/audio_engine/effects/dsp/delay_line.c
+    src/synthesizer/audio_engine/effects/dsp/delay_memory.c
+    src/synthesizer/audio_engine/effects/dsp/fixed_read.c
+    src/synthesizer/audio_engine/effects/dsp/grid_read.c
+    src/synthesizer/audio_engine/effects/dsp/faded_read.c
     src/synthesizer/audio_engine/effects/gs/equalizer.c
     src/synthesizer/audio_engine/effects/gs/chorus.c
     src/synthesizer/audio_engine/effects/gs/delay.c
