@@ -1,0 +1,32 @@
+/*
+ * effect_list.c
+ * Port of upstream effects/xg/implementation/dsp/effect_list.ts.
+ * STAGE 3 SCAFFOLD: only the universal types anchor each block; the full MU2000 type
+ * lists are added as the effect families are ported (stage 4).
+ */
+#include "effect_list.h"
+#include "effects/universal.h"
+
+const SS_XGEffectEntry SS_XG_REVERB_TYPES[] = {
+	{ 0x0000, ss_xg_no_effect_new },
+	{ 0x4000, ss_xg_thru_new },
+};
+const size_t SS_XG_REVERB_TYPE_COUNT = sizeof(SS_XG_REVERB_TYPES) / sizeof(SS_XG_REVERB_TYPES[0]);
+
+const SS_XGEffectEntry SS_XG_CHORUS_TYPES[] = {
+	{ 0x0000, ss_xg_no_effect_new },
+	{ 0x4000, ss_xg_thru_new },
+};
+const size_t SS_XG_CHORUS_TYPE_COUNT = sizeof(SS_XG_CHORUS_TYPES) / sizeof(SS_XG_CHORUS_TYPES[0]);
+
+const SS_XGEffectEntry SS_XG_VARIATION_TYPES[] = {
+	{ 0x0000, ss_xg_no_effect_new },
+	{ 0x4000, ss_xg_thru_new },
+};
+const size_t SS_XG_VARIATION_TYPE_COUNT = sizeof(SS_XG_VARIATION_TYPES) / sizeof(SS_XG_VARIATION_TYPES[0]);
+
+const SS_XGEffectEntry SS_XG_INSERTION_TYPES[] = {
+	{ 0x0000, ss_xg_no_effect_new },
+	{ 0x4000, ss_xg_thru_new },
+};
+const size_t SS_XG_INSERTION_TYPE_COUNT = sizeof(SS_XG_INSERTION_TYPES) / sizeof(SS_XG_INSERTION_TYPES[0]);

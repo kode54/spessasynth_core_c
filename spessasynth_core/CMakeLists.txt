@@ -70,6 +70,19 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/dsp/fixed_read.c
     src/synthesizer/audio_engine/effects/dsp/grid_read.c
     src/synthesizer/audio_engine/effects/dsp/faded_read.c
+    src/synthesizer/audio_engine/effects/xg/dsp/levels.c
+    src/synthesizer/audio_engine/effects/xg/dsp/conversion.c
+    src/synthesizer/audio_engine/effects/xg/dsp/blocks/clip_stack.c
+    src/synthesizer/audio_engine/effects/xg/dsp/blocks/input_eq.c
+    src/synthesizer/audio_engine/effects/xg/dsp/blocks/diffuser.c
+    src/synthesizer/audio_engine/effects/xg/dsp/blocks/tapped_line.c
+    src/synthesizer/audio_engine/effects/xg/dsp/blocks/modulated_line.c
+    src/synthesizer/audio_engine/effects/xg/dsp/blocks/allpass_chain.c
+    src/synthesizer/audio_engine/effects/xg/dsp/blocks/drive_section.c
+    src/synthesizer/audio_engine/effects/xg/dsp/xg_effect.c
+    src/synthesizer/audio_engine/effects/xg/dsp/effect_list.c
+    src/synthesizer/audio_engine/effects/xg/dsp/effect_block.c
+    src/synthesizer/audio_engine/effects/xg/dsp/effects/universal.c
     src/synthesizer/audio_engine/effects/gs/equalizer.c
     src/synthesizer/audio_engine/effects/gs/chorus.c
     src/synthesizer/audio_engine/effects/gs/delay.c
