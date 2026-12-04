@@ -86,6 +86,7 @@ set(SS_SOURCES
     src/synthesizer/audio_engine/effects/xg/dsp/effects/eq.c
     src/synthesizer/audio_engine/effects/xg/dsp/effects/delays.c
     src/synthesizer/audio_engine/effects/xg/dsp/effects/choruses.c
+    src/synthesizer/audio_engine/effects/xg/dsp/effects/tremolo.c
     src/synthesizer/audio_engine/effects/gs/equalizer.c
     src/synthesizer/audio_engine/effects/gs/chorus.c
     src/synthesizer/audio_engine/effects/gs/delay.c

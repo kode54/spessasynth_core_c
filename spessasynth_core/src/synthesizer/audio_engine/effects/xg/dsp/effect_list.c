@@ -9,6 +9,7 @@
 #include "effects/eq.h"
 #include "effects/delays.h"
 #include "effects/choruses.h"
+#include "effects/tremolo.h"
 
 const SS_XGEffectEntry SS_XG_REVERB_TYPES[] = {
 	{ 0x0000, ss_xg_no_effect_new },
@@ -56,6 +57,8 @@ const SS_XGEffectEntry SS_XG_VARIATION_TYPES[] = {
 	{ 0x4300, ss_xg_flanger1_new },
 	{ 0x4301, ss_xg_flanger2_new },
 	{ 0x4308, ss_xg_flanger3_new },
+	{ 0x4600, ss_xg_tremolo_new },
+	{ 0x4700, ss_xg_auto_pan_new },
 	{ 0x4C00, ss_xg_three_band_eq_new },
 	{ 0x4D00, ss_xg_two_band_eq_new },
 };
@@ -78,6 +81,8 @@ const SS_XGEffectEntry SS_XG_INSERTION_TYPES[] = {
 	{ 0x4300, ss_xg_flanger1_new },
 	{ 0x4301, ss_xg_flanger2_new },
 	{ 0x4308, ss_xg_flanger3_new },
+	{ 0x4600, ss_xg_tremolo_new },
+	{ 0x4700, ss_xg_auto_pan_new },
 	{ 0x4C00, ss_xg_three_band_eq_new },
 	{ 0x4D00, ss_xg_two_band_eq_new },
 };
