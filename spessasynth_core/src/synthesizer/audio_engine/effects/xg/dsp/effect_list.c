@@ -15,6 +15,7 @@
 #include "effects/auto_wah.h"
 #include "effects/symphonic.h"
 #include "effects/rotary_speaker.h"
+#include "effects/early_reflections.h"
 
 const SS_XGEffectEntry SS_XG_REVERB_TYPES[] = {
 	{ 0x0000, ss_xg_no_effect_new },
@@ -51,6 +52,13 @@ const SS_XGEffectEntry SS_XG_VARIATION_TYPES[] = {
 	{ 0x0600, ss_xg_delay_lr_new },
 	{ 0x0700, ss_xg_echo_new },
 	{ 0x0800, ss_xg_cross_delay_new },
+	{ 0x0900, ss_xg_early_reflection1_new },
+	{ 0x0901, ss_xg_early_reflection2_new },
+	{ 0x0A00, ss_xg_gate_reverb_new },
+	{ 0x0B00, ss_xg_reverse_gate_new },
+	{ 0x1400, ss_xg_karaoke1_new },
+	{ 0x1401, ss_xg_karaoke2_new },
+	{ 0x1402, ss_xg_karaoke3_new },
 	{ 0x4100, ss_xg_chorus1_new },
 	{ 0x4101, ss_xg_chorus2_new },
 	{ 0x4102, ss_xg_chorus3_new },
@@ -83,6 +91,13 @@ const SS_XGEffectEntry SS_XG_INSERTION_TYPES[] = {
 	{ 0x0600, ss_xg_delay_lr_new },
 	{ 0x0700, ss_xg_echo_new },
 	{ 0x0800, ss_xg_cross_delay_new },
+	{ 0x0900, ss_xg_early_reflection1_new },
+	{ 0x0901, ss_xg_early_reflection2_new },
+	{ 0x0A00, ss_xg_gate_reverb_new },
+	{ 0x0B00, ss_xg_reverse_gate_new },
+	{ 0x1400, ss_xg_karaoke1_new },
+	{ 0x1401, ss_xg_karaoke2_new },
+	{ 0x1402, ss_xg_karaoke3_new },
 	{ 0x4100, ss_xg_chorus1_new },
 	{ 0x4101, ss_xg_chorus2_new },
 	{ 0x4102, ss_xg_chorus3_new },
