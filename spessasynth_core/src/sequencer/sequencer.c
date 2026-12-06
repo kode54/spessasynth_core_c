@@ -695,7 +695,16 @@ static bool sysex_is_fully_global(const uint8_t *d, size_t len) {
 				return false;
 			}
 		case 0x43: /* Yamaha XG */
-			if(len < 7 || d[2] != 0x4c || (d[1] & 0xf0) != 0x10)
+			if(len < 7 || d[2] != 0x4c)
+				return false;
+			if((d[1] & 0xf0) == 0x00) {
+				/* Bulk dump: the 2-byte size field shifts the address to d[5].
+				 * System/effect/insertion blocks are device-wide; part blocks
+				 * are part-scoped and drop like other part SysEx. */
+				uint8_t ba1 = d[5];
+				return ba1 == 0x00 || ba1 == 0x02 || ba1 == 0x03;
+			}
+			if((d[1] & 0xf0) != 0x10)
 				return false;
 			{
 				uint8_t a1 = d[3], a2 = d[4];

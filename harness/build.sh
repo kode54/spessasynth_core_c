@@ -105,6 +105,12 @@ esac
     "$HERE/tools/curve_test.c" \
     "$LIB" "${RPATH[@]}" "${EXTRA_LIBS[@]}"
 
+"$CC" -O2 -g -std=c11 -Wall -Wextra \
+    -I"$CORE_SRC/include" \
+    -o "$BUILD_DIR/xg_bulk_test" \
+    "$HERE/tools/xg_bulk_test.c" \
+    "$LIB" "${RPATH[@]}" "${EXTRA_LIBS[@]}"
+
 echo "Built $BUILD_DIR/ss_render_c against $LIB"
 echo "Built $BUILD_DIR/callback_lead_in_test"
 echo "Built $BUILD_DIR/seek_test"
@@ -116,3 +122,4 @@ echo "Built $BUILD_DIR/port_routing_test"
 echo "Built $BUILD_DIR/drum_lsb_test"
 echo "Built $BUILD_DIR/matrix_test"
 echo "Built $BUILD_DIR/curve_test"
+echo "Built $BUILD_DIR/xg_bulk_test"
