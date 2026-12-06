@@ -239,10 +239,35 @@ int main(void) {
 	ss_processor_sysex(r, m, n, 0.0);
 	check("pan 0 -> random pan", r->midi_channels[0x0b]->midi_params.random_pan == true);
 
+	/* ── 7. Extended part block (08 pp 30): supported subset applied, no corruption ──
+	 * Real XG files dump a 63-byte extended block after the standard one. Its
+	 * 0x4d-0x68 region (pressure/CC1/CC2 matrix, AC1/AC2, portamento) is applied
+	 * at absolute addresses; rx/mode/program/volume (below 0x30) stay untouched. */
+	SS_Processor *e = ss_processor_create(44100, NULL);
+	xg_on(e);
+	n = make_bulk(m, 0x08, 0x0b, 0x00, part0b, sizeof(part0b));
+	ss_processor_sysex(e, m, n, 0.0);
+	uint8_t ext[63];
+	memset(ext, 0x01, sizeof(ext));
+	n = make_bulk(m, 0x08, 0x0b, 0x30, ext, sizeof(ext));
+	ss_processor_sysex(e, m, n, 0.0);
+	SS_MIDIChannel *ce = e->midi_channels[0x0b];
+	check("extended: program stays 98", ce->program == 98);
+	check("extended: rx stays 11", ce->midi_params.rx_channel == 11);
+	check("extended: stays melodic", ce->midi_params.drum_map == 0);
+	check("extended: volume stays 120",
+	      (ce->midi_controllers[SS_MIDCON_MAIN_VOLUME] >> 7) == 120);
+	check("extended: AC1/AC2 applied", ce->midi_params.cc1 == 1 && ce->midi_params.cc2 == 1);
+	check("extended: channel-pressure matrix applied",
+	      ce->matrix.depths[SS_MTX_SRC_CHANNEL_PRESSURE * SS_MATRIX_DEST_COUNT + SS_MTX_DST_CUTOFF] == 1);
+	check("extended: portamento switch applied",
+	      (ce->midi_controllers[SS_MIDCON_PORTAMENTO_ON_OFF] >> 7) == 127);
+
 	ss_processor_free(a); ss_processor_free(b);
 	ss_processor_free(ea); ss_processor_free(eb);
 	ss_processor_free(c); ss_processor_free(g);
 	ss_processor_free(d); ss_processor_free(r);
+	ss_processor_free(e);
 
 	printf("\n%s\n", failed ? "FAILED" : "all checks passed");
 	return failed ? 1 : 0;

@@ -277,37 +277,45 @@ static void ss_xg_effect_set(SS_Processor *proc, uint32_t a3, int v0, int v1) {
 }
 
 /**
- * Replays a bulk-dumped part block (the 08 pp address space, @p size bytes).
- * Order matters: part mode first (switching to a drum part re-inits the kit to
- * program 0), then bank MSB/LSB, then program (program change resolves the
- * preset from the current bank). Detune is decoded separately; everything else
- * goes through ss_xg_part_set in address order. Offsets with no engine target
- * (element reserve 00, note range 0f/10) fall through the switch default.
+ * Replays a bulk-dumped part block (the 08 pp address space). @p base is the
+ * dump's addr_lo, so data[i] lands at part address base+i. The standard block
+ * (base 0) needs a specific order: part mode first (switching to a drum part
+ * re-inits the kit to program 0), then bank MSB/LSB, then program (program
+ * change resolves the preset from the current bank); detune is decoded
+ * separately. Extended blocks (base != 0, e.g. 0x30/0x41) carry the pressure /
+ * CC1 / CC2 matrix, assignable controllers and portamento (0x4d-0x68) plus
+ * fields with no engine target (scale tuning, note/velocity range); these are
+ * applied in address order and the unsupported ones fall through the switch
+ * default. Replaying at absolute addresses is what keeps an extended block from
+ * clobbering rx channel/mode/program, which live below 0x30.
  */
 static void ss_xg_part_apply_block(SS_Processor *proc, SS_MIDIChannel *mch,
                                    int channel_offset, const uint8_t *data,
-                                   size_t size, double t) {
-	if(size > 0x07)
-		ss_xg_part_set(proc, mch, channel_offset, 0x07, data[0x07], t);
-	if(size > 0x02) {
-		ss_xg_part_set(proc, mch, channel_offset, 0x01, data[0x01], t);
-		ss_xg_part_set(proc, mch, channel_offset, 0x02, data[0x02], t);
+                                   size_t size, uint32_t base, double t) {
+	if(base == 0x00) {
+		if(size > 0x07)
+			ss_xg_part_set(proc, mch, channel_offset, 0x07, data[0x07], t);
+		if(size > 0x02) {
+			ss_xg_part_set(proc, mch, channel_offset, 0x01, data[0x01], t);
+			ss_xg_part_set(proc, mch, channel_offset, 0x02, data[0x02], t);
+		}
+		if(size > 0x03)
+			ss_xg_part_set(proc, mch, channel_offset, 0x03, data[0x03], t);
+		if(size > 0x0a) {
+			/* Detune (09/0a): firmware formula (S-MU2000 detune_cents) — raw
+			 * bytes, 0x800 = center, scaled to cents about A4 = 440 Hz. */
+			const int d = ((int)data[0x09] << 8) + ((int)data[0x0a] << 4) - 0x800;
+			const int m = d * (d >= 0 ? 0x63a : 0x659);
+			const int cents = m >= 0 ? (m >> 16) : -(((-m) + 0xffff) >> 16);
+			ss_channel_set_midi_parameter(mch, SS_CHANNEL_MIDI_FINE_TUNE, (double)cents);
+		}
 	}
-	if(size > 0x03)
-		ss_xg_part_set(proc, mch, channel_offset, 0x03, data[0x03], t);
-	if(size > 0x0a) {
-		/* Detune (09/0a): firmware formula (S-MU2000 detune_cents) — raw
-		 * bytes, 0x800 = center, scaled to cents about A4 = 440 Hz. */
-		const int d = ((int)data[0x09] << 8) + ((int)data[0x0a] << 4) - 0x800;
-		const int m = d * (d >= 0 ? 0x63a : 0x659);
-		const int cents = m >= 0 ? (m >> 16) : -(((-m) + 0xffff) >> 16);
-		ss_channel_set_midi_parameter(mch, SS_CHANNEL_MIDI_FINE_TUNE, (double)cents);
-	}
-	for(size_t off = 0; off < size; off++) {
-		if(off == 0x01 || off == 0x02 || off == 0x03 || off == 0x07 ||
-		   off == 0x09 || off == 0x0a)
+	for(size_t i = 0; i < size; i++) {
+		const uint32_t off = base + (uint32_t)i;
+		if(base == 0x00 && (off == 0x01 || off == 0x02 || off == 0x03 ||
+		                    off == 0x07 || off == 0x09 || off == 0x0a))
 			continue;
-		ss_xg_part_set(proc, mch, channel_offset, (uint32_t)off, data[off], t);
+		ss_xg_part_set(proc, mch, channel_offset, off, data[i], t);
 	}
 }
 
@@ -334,9 +342,9 @@ static void ss_sysex_yamaha_bulk(SS_Processor *proc, const uint8_t *syx, size_t 
 	const uint8_t a2 = syx[6];
 	const uint8_t a3 = syx[7];
 
-	/* System block (00 00): master tune (4 nibbles), volume, attenuation,
+	/* System block (00 00 00): master tune (4 nibbles), volume, attenuation,
 	 * transpose — the same fields as the 1n system handler. */
-	if(a1 == 0x00 && a2 == 0x00) {
+	if(a1 == 0x00 && a2 == 0x00 && a3 == 0x00) {
 		if(size > 0x03) {
 			uint32_t tune = ((uint32_t)(data[0] & 0x0f) << 12) |
 			                ((uint32_t)(data[1] & 0x0f) << 8) |
@@ -374,12 +382,16 @@ static void ss_sysex_yamaha_bulk(SS_Processor *proc, const uint8_t *syx, size_t 
 		return;
 	}
 
-	/* Part block (08 pp). */
+	/* Part block (08 pp): the standard block (addr_lo 0) and extended blocks
+	 * (addr_lo 0x30/0x41 — pressure/CC1/CC2 matrix, assignable controllers,
+	 * portamento) are both replayed at their absolute part addresses. Fields
+	 * with no engine target (scale tuning, note/velocity range, part EQ) fall
+	 * through the switch default. */
 	if(a1 == 0x08) {
 		const int channel_idx = (int)a2 + channel_offset;
 		if(channel_idx < 0 || channel_idx >= proc->channel_count) return;
 		ss_xg_part_apply_block(proc, proc->midi_channels[channel_idx],
-		                       channel_offset, data, size, t);
+		                       channel_offset, data, size, a3, t);
 		return;
 	}
 	/* A/D part (10 00), drum setup (3n), master EQ (02 40) and dump requests
