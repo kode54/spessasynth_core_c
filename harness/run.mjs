@@ -92,14 +92,13 @@ function defaultSoundBank() {
 }
 
 /*
- * Per-system reference banks: the real XG bank (S-YXG50/MU80) for XG tests and
- * the Sound Canvas VA bank for GS/GM2 tests, so the effects and drum routing
- * are exercised against the instruments they were voiced for. Selected by the
+ * Per-system reference banks: the MU2000 XG bank for XG tests and the Sound
+ * Canvas VA bank for GS/GM2 tests, so the effects and drum routing are
+ * exercised against the instruments they were voiced for. Selected by the
  * test's filename prefix; an explicit --sf overrides everything.
  */
 const SYSTEM_SF = {
-    // GeneralUserXG.sf4 until the new SFe chunk handling is bug fixed
-    xg: "/usr/share/soundfonts/GeneralUserXG.sf4",
+    xg: "/usr/share/soundfonts/mu2000-vorbis.sf4",
     gs: "/usr/share/soundfonts/scva-v7.sf4",
     gm2: "/usr/share/soundfonts/scva-v7.sf4"
 };
