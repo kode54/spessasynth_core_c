@@ -23,6 +23,24 @@ static const int DATA_BYTES[16] = {
 	0 /* Fx sys / meta      */
 };
 
+/* ── Event payloads ──────────────────────────────────────────────────────── */
+
+/* Copy an event's payload of `len` bytes at `pos` into `msg`.  A payload that
+ * runs past the end of the track keeps only the bytes that are there.
+ * data_length is always the number of bytes actually stored, so a reader
+ * that checks data_length never meets a NULL data pointer. */
+static void read_event_data(SS_MIDIMessage *msg, SS_File *file, size_t pos, size_t len, size_t buf_len) {
+	msg->data = NULL;
+	msg->data_length = 0;
+	if(pos >= buf_len) return;
+	if(len > buf_len - pos) len = buf_len - pos;
+	if(len == 0) return;
+	msg->data = (uint8_t *)malloc(len);
+	if(!msg->data) return;
+	ss_file_read_bytes(file, pos, msg->data, len);
+	msg->data_length = (uint32_t)len;
+}
+
 /* ── Parse a single MTrk chunk ───────────────────────────────────────────── */
 
 bool ss_midi_smf_parse_track(SS_MIDITrack *track, size_t track_index, SS_File *file, size_t start_ticks) {
@@ -60,15 +78,7 @@ bool ss_midi_smf_parse_track(SS_MIDITrack *track, size_t track_index, SS_File *f
 				msg.ticks = abs_tick;
 				msg.status_byte = meta_type;
 				msg.track_index = (uint16_t)track_index;
-				msg.data_length = meta_len;
-				msg.data = NULL;
-
-				if(meta_len > 0 && pos + meta_len <= buf_len) {
-					msg.data = (uint8_t *)malloc(meta_len);
-					if(msg.data) {
-						ss_file_read_bytes(file, pos, msg.data, meta_len);
-					}
-				}
+				read_event_data(&msg, file, pos, meta_len, buf_len);
 				pos += meta_len;
 				ss_midi_track_push_event(track, msg);
 				/* Don't update running status for meta events */
@@ -82,14 +92,7 @@ bool ss_midi_smf_parse_track(SS_MIDITrack *track, size_t track_index, SS_File *f
 				msg.ticks = abs_tick;
 				msg.status_byte = status_byte;
 				msg.track_index = (uint16_t)track_index;
-				msg.data_length = slen;
-				msg.data = NULL;
-				if(slen > 0 && pos + slen <= buf_len) {
-					msg.data = (uint8_t *)malloc(slen);
-					if(msg.data) {
-						ss_file_read_bytes(file, pos, msg.data, slen);
-					}
-				}
+				read_event_data(&msg, file, pos, slen, buf_len);
 				pos += slen;
 				ss_midi_track_push_event(track, msg);
 				running = 0; /* clear running status */
@@ -117,15 +120,7 @@ bool ss_midi_smf_parse_track(SS_MIDITrack *track, size_t track_index, SS_File *f
 		msg.ticks = abs_tick;
 		msg.status_byte = status_byte;
 		msg.track_index = (uint16_t)track_index;
-		msg.data_length = (uint32_t)data_bytes;
-		msg.data = NULL;
-
-		if(data_bytes > 0) {
-			msg.data = (uint8_t *)malloc((size_t)data_bytes);
-			if(msg.data) {
-				ss_file_read_bytes(file, pos, msg.data, data_bytes);
-			}
-		}
+		read_event_data(&msg, file, pos, (size_t)data_bytes, buf_len);
 		pos += (size_t)data_bytes;
 		ss_midi_track_push_event(track, msg);
 	}
