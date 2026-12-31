@@ -544,11 +544,6 @@ void ss_instrument_free(SS_BasicInstrument *inst) {
 	ss_zone_free(&inst->global_zone);
 	for(size_t i = 0; i < inst->zone_count; i++) {
 		ss_zone_free(&inst->zones[i].base);
-		if(inst->zones[i].sample) {
-			ss_sample_free_data(inst->zones[i].sample);
-			free(inst->zones[i].sample);
-			inst->zones[i].sample = NULL;
-		}
 	}
 	free(inst->zones);
 	inst->zones = NULL;
