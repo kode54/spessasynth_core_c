@@ -333,6 +333,15 @@ static int proc_bank_group_find(SS_Processor *proc, const char *id) {
 	return -1;
 }
 
+/* Drop every reference into the registered banks, so one can be freed. */
+static void proc_release_presets(SS_Processor *proc) {
+	for(int i = 0; i < proc->channel_count; i++) {
+		ss_channel_all_sound_off(proc->midi_channels[i]);
+		proc->midi_channels[i]->preset = NULL;
+	}
+	ss_processor_purge_user_drum_cache(proc, -1);
+}
+
 /* Internal: install a pre-built SS_FilteredBanks under an id.  On
  * replacement, the previous group's banks are freed respecting the
  * previous group's external_banks flag. */
@@ -341,6 +350,7 @@ static bool proc_install_group(SS_Processor *proc, SS_FilteredBanks *banks,
 	int existing = proc_bank_group_find(proc, id);
 	if(existing >= 0) {
 		SS_ProcessorBankGroup *g = &proc->bank_groups[existing];
+		proc_release_presets(proc);
 		ss_filtered_banks_free(g->banks, !g->external_banks);
 		g->banks = banks;
 		g->external_banks = external_banks;
@@ -452,6 +462,8 @@ bool ss_processor_load_filtered_banks(SS_Processor *proc,
 bool ss_processor_remove_soundbank(SS_Processor *proc, const char *id, bool dontfree) {
 	int idx = proc_bank_group_find(proc, id);
 	if(idx < 0) return false;
+
+	proc_release_presets(proc);
 
 	SS_ProcessorBankGroup *g = &proc->bank_groups[idx];
 	ss_filtered_banks_free(g->banks, !dontfree && !g->external_banks);
