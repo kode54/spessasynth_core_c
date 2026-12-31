@@ -22,7 +22,8 @@
 static float SINC_TABLE[(SINC_PHASES + 1) * SINC_TAPS];
 static bool sinc_table_ready;
 
-static void build_sinc_table(void) {
+void ss_gs_sinc_table_init(void) {
+	if(sinc_table_ready) return;
 	for(int phase = 0; phase <= SINC_PHASES; phase++) {
 		float *const row = &SINC_TABLE[phase * SINC_TAPS];
 		double sum = 0;
@@ -42,7 +43,7 @@ void ss_gs_delay_init(SS_GSDelay *d, unsigned maxDelay) {
 	unsigned size = 2;
 	/* Room for the band-limited read's older taps: SINC_TAPS - SINC_NEWER + 2. */
 	while(size < maxDelay + 11) size *= 2;
-	if(!sinc_table_ready) build_sinc_table();
+	ss_gs_sinc_table_init();
 	d->buf = (float *)calloc(size, sizeof(float));
 	d->mask = size - 1;
 	d->pos = 0;

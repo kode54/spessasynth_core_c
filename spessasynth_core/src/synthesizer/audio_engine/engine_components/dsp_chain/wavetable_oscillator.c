@@ -228,9 +228,7 @@ static bool sinc_table_ready = false;
 /* Tabulated rather than evaluated: the inner loop asks for up to 64 weights
  * per output sample, and a sine and a pair of cosines apiece would dominate
  * the render.  One entry per 1/1024 of a source sample, read with linear
- * interpolation, puts the table error far below the fit error.
- *
- * Racing initializers would write identical values, so no lock is needed. */
+ * interpolation, puts the table error far below the fit error. */
 void ss_sinc_table_init(void) {
 	if(sinc_table_ready) return;
 	for(int i = 0; i < SINC_TABLE_COUNT; i++) {
