@@ -425,6 +425,7 @@ bool ss_sample_decode(SS_BasicSample *s) {
 						ss_mutex_leave(s->mutex);
 						return res;
 #else
+						ss_mutex_leave(s->mutex);
 						return false;
 #endif
 					}
