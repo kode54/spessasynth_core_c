@@ -525,12 +525,14 @@ void ss_sample_free_data(SS_BasicSample *s) {
 	if(s->owns_raw_data) {
 		ss_mutex_free(s->mutex);
 		ss_file_close(s->audio_file);
+		ss_file_close(s->audio_file_sm24);
 		free(s->compressed_data);
 		free(s->s16le_data);
 		free(s->u8_data);
 	}
 	s->mutex = NULL;
 	s->audio_file = NULL;
+	s->audio_file_sm24 = NULL;
 	s->audio_data = NULL;
 	s->compressed_data = NULL;
 	s->s16le_data = NULL;
@@ -544,11 +546,6 @@ void ss_instrument_free(SS_BasicInstrument *inst) {
 	ss_zone_free(&inst->global_zone);
 	for(size_t i = 0; i < inst->zone_count; i++) {
 		ss_zone_free(&inst->zones[i].base);
-		if(inst->zones[i].sample) {
-			ss_sample_free_data(inst->zones[i].sample);
-			free(inst->zones[i].sample);
-			inst->zones[i].sample = NULL;
-		}
 	}
 	free(inst->zones);
 	inst->zones = NULL;

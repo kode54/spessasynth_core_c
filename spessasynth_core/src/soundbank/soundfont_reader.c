@@ -968,24 +968,7 @@ SS_SoundBank *ss_soundfont_load(SS_File *main_file, bool riff64) {
 
 			zone_strip_index_generators(&iz->base);
 
-			iz->sample = (SS_BasicSample *)malloc(sizeof(SS_BasicSample));
-			if(iz->sample) {
-				*iz->sample = bank->samples[sample_index];
-				/* Duplicate the compressed data, if necessary */
-				if(iz->sample->audio_file) {
-					iz->sample->audio_file = ss_file_dup(iz->sample->audio_file);
-				}
-				if(iz->sample->compressed_data) {
-					iz->sample->compressed_data = (uint8_t *)malloc(iz->sample->compressed_data_length);
-					if(iz->sample->compressed_data)
-						memcpy(iz->sample->compressed_data, bank->samples[sample_index].compressed_data, iz->sample->compressed_data_length);
-				}
-				if(iz->sample->mutex) {
-					/* It can have its own mutex */
-					iz->sample->mutex = ss_mutex_create();
-				}
-				iz->sample->owns_raw_data = !!iz->sample->compressed_data || !!iz->sample->audio_file || !!iz->sample->mutex;
-			}
+			iz->sample = &bank->samples[sample_index];
 
 			/* Parse modulators */
 			iz->base.mod_count = me - ms;

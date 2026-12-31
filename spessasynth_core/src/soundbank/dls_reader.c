@@ -1372,11 +1372,7 @@ SS_SoundBank *ss_dls_load(SS_File *main_file, bool riff64) {
 
 			uintptr_t wave_idx = (uintptr_t)iz->sample;
 			if(wave_idx < bank->sample_count) {
-				iz->sample = (SS_BasicSample *)malloc(sizeof(SS_BasicSample));
-				if(iz->sample) {
-					*iz->sample = bank->samples[wave_idx];
-					iz->sample->owns_raw_data = false;
-				}
+				iz->sample = &bank->samples[wave_idx];
 			} else {
 				iz->sample = NULL;
 			}

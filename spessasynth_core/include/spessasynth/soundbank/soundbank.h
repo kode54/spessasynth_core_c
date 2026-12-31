@@ -127,9 +127,8 @@ typedef struct SS_BasicSample {
 
 	bool data_overridden;
 
-	/* true for samples owned by the bank; false for per-zone copies that share
-	 * compressed_data / s16le_data with the bank sample.  Guards cleanup in
-	 * ss_sample_free_data().  audio_data is always freed when non-NULL. */
+	/* Guards cleanup in ss_sample_free_data().  audio_data is always freed
+	 * when non-NULL. */
 	bool owns_raw_data;
 	bool is_sf2pack;
 
@@ -152,9 +151,8 @@ void SPESSASYNTH_EXPORTS ss_sample_free_data(SS_BasicSample *s);
 
 typedef struct {
 	SS_Zone base;
-	/* Owning pointer to a per-zone sample copy.  The copy shares audio_data
-	 * with the bank's sample array but has its own metadata (loop points,
-	 * root key, etc.) so that zone-level fixups can be applied independently.
+	/* Non-owning pointer into the bank's samples array, so every zone shares
+	 * one decoded copy.  Zone-level fixups belong in the generators.
 	 * NULL when the zone carries no sample (global zone pattern). */
 	SS_BasicSample *sample;
 } SS_InstrumentZone;
