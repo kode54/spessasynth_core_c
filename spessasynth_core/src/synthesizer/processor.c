@@ -453,6 +453,12 @@ bool ss_processor_remove_soundbank(SS_Processor *proc, const char *id, bool dont
 	int idx = proc_bank_group_find(proc, id);
 	if(idx < 0) return false;
 
+	for(int i = 0; i < proc->channel_count; i++) {
+		ss_channel_all_sound_off(proc->midi_channels[i]);
+		proc->midi_channels[i]->preset = NULL;
+	}
+	ss_processor_purge_user_drum_cache(proc, -1);
+
 	SS_ProcessorBankGroup *g = &proc->bank_groups[idx];
 	ss_filtered_banks_free(g->banks, !dontfree && !g->external_banks);
 	free(g->id);
