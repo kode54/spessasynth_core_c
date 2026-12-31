@@ -330,7 +330,7 @@ bool ss_sample_decode(SS_BasicSample *s) {
 					const uint8_t *in8 = temp8;
 					float *out = s->audio_data;
 					ss_file_read_bytes(s->audio_file, 0, temp16, frame_count * 2);
-					ss_file_read_bytes(s->audio_file, 0, temp8, frame_count);
+					ss_file_read_bytes(s->audio_file_sm24, 0, temp8, frame_count);
 					for(size_t i = 0; i < frame_count; i++) {
 						int32_t sample = (int32_t)(((uint32_t)in16[i * 2] << 16) | ((uint32_t)in16[i * 2 + 1] << 24) | ((uint32_t)in8[i] << 8)); 
 						sample >>= 8;
