@@ -27,7 +27,7 @@ static float concave[RES + 1];
 static float convex[RES + 1];
 static bool curves_initialized = false;
 
-static void init_curves(void) {
+void ss_modcurve_sfe_init(void) {
 	if(curves_initialized) return;
 	concave[0] = 0;
 	concave[RES] = 1;
@@ -66,7 +66,7 @@ float ss_modcurve_sfe_value(int transform, int curve_type, int x) {
 			return (float)(is_bipolar ? value * 2.0 - 1.0 : value);
 		case 1: /* concave */
 		case 2: { /* convex */
-			init_curves();
+			ss_modcurve_sfe_init();
 			const float *base = curve_type == 1 ? concave : convex;
 			if(is_bipolar) {
 				value = value * 2.0 - 1.0;

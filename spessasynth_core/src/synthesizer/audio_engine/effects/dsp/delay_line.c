@@ -17,7 +17,8 @@
 static float SINC_TABLE[(SINC_PHASES + 1) * SINC_TAPS];
 static bool sinc_table_ready;
 
-static void build_sinc_table(void) {
+void ss_dsp_sinc_table_init(void) {
+	if(sinc_table_ready) return;
 	for(int phase = 0; phase <= SINC_PHASES; phase++) {
 		float *const row = &SINC_TABLE[phase * SINC_TAPS];
 		double sum = 0;
@@ -40,13 +41,13 @@ unsigned ss_dsp_delay_size_for(unsigned maxDelay) {
 }
 void ss_dsp_delay_init(SS_DSPDelay *d, unsigned maxDelay) {
 	const unsigned size = ss_dsp_delay_size_for(maxDelay);
-	if(!sinc_table_ready) build_sinc_table();
+	ss_dsp_sinc_table_init();
 	d->buf = (float *)calloc(size, sizeof(float));
 	d->mask = size - 1;
 	d->written = 0; d->cleared = 0; d->owns = true;
 }
 void ss_dsp_delay_init_view(SS_DSPDelay *d, float *buf, unsigned size) {
-	if(!sinc_table_ready) build_sinc_table();
+	ss_dsp_sinc_table_init();
 	d->buf = buf;
 	d->mask = size - 1;
 	d->written = 0; d->cleared = 0; d->owns = false;

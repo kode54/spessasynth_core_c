@@ -1193,8 +1193,8 @@ void SPESSASYNTH_EXPORTS ss_processor_set_event_callback(SS_Processor *proc,
                                                          SS_EventCallback cb, void *userdata);
 
 /**
- * One time initialization. It is best if this is called manually, especially
- * if multiple instances of the Processor are ever used in different threads.
+ * Fills every lookup table exactly once, from whichever thread gets here first.
+ * ss_processor_create and ss_soundbank_load call this.
  */
 void SPESSASYNTH_EXPORTS ss_unit_converter_init(void);
 

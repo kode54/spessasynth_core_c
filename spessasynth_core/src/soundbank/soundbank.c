@@ -1439,8 +1439,12 @@ static void soundbank_parse(SS_SoundBank *bank) {
 SS_SoundBank *ss_soundfont_load(SS_File *file, bool riff64);
 SS_SoundBank *ss_dls_load(SS_File *file, bool riff64);
 
+extern void ss_unit_converter_init(void);
+
 /* Entry point: dispatch to SF2/DLS reader */
 SS_SoundBank *ss_soundbank_load(SS_File *file) {
+	ss_unit_converter_init();
+
 	if(!file) return NULL;
 	size_t size = ss_file_size(file);
 	if(size < 12) return NULL;

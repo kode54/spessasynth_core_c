@@ -315,8 +315,12 @@ double ss_lanczos(double d) {
 
 extern void ss_lowpass_ensure_cache(void);
 extern void ss_init_insertion_pan_tables(void);
+extern void ss_sinc_table_init(void);
+extern void ss_modcurve_sfe_init(void);
+extern void ss_dsp_sinc_table_init(void);
+extern void ss_gs_sinc_table_init(void);
 
-void ss_unit_converter_init(void) {
+static void init_all_tables(void) {
 	init_timecent_table();
 	init_abscent_table();
 	init_centibel_table();
@@ -326,4 +330,38 @@ void ss_unit_converter_init(void) {
 	ss_init_pan_table();
 	ss_init_insertion_pan_tables();
 	ss_lowpass_ensure_cache();
+	ss_sinc_table_init();
+	ss_modcurve_sfe_init();
+	ss_dsp_sinc_table_init();
+	ss_gs_sinc_table_init();
 }
+
+#if defined(__linux__) || defined(__APPLE__)
+
+#include <pthread.h>
+
+void ss_unit_converter_init(void) {
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
+	pthread_once(&once, init_all_tables);
+}
+
+#elif defined(_WIN32)
+
+#include <windows.h>
+
+static BOOL CALLBACK init_all_tables_once(PINIT_ONCE once, PVOID param, PVOID *context) {
+	(void)once;
+	(void)param;
+	(void)context;
+	init_all_tables();
+	return TRUE;
+}
+
+void ss_unit_converter_init(void) {
+	static INIT_ONCE once = INIT_ONCE_STATIC_INIT;
+	InitOnceExecuteOnce(&once, init_all_tables_once, NULL, NULL);
+}
+
+#else
+#error No one-time initialization! Please feel free to contribute one!
+#endif

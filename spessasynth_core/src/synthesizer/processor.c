@@ -20,8 +20,6 @@
 #endif
 
 /* 1 / cos(pi/4)^2 = 2.0: corrects insertion send levels from 0-1 to 0-2 range */
-extern void ss_sinc_table_init(void);
-
 #define EFX_SENDS_GAIN_CORRECTION 2.0
 
 /* Smoothing factors tuned at 44 100 Hz, scaled linearly to target rate */
@@ -153,6 +151,8 @@ static void proc_refresh_presets(SS_Processor *proc) {
 
 SS_Processor *ss_processor_create(uint32_t sample_rate,
                                   const SS_ProcessorOptions *opts) {
+	ss_unit_converter_init();
+
 	SS_Processor *proc = (SS_Processor *)calloc(1, sizeof(SS_Processor));
 	if(!proc) return NULL;
 
@@ -224,9 +224,6 @@ SS_Processor *ss_processor_create(uint32_t sample_rate,
 		proc->xg_insertion[i] = ss_xg_insertion_block_new((double)sample_rate, SS_MAX_SOUND_CHUNK);
 		proc->xg_insertion[i]->part_number = 127;
 	}
-
-	/* Build the sinc kernel table once, before any voice can ask for it. */
-	ss_sinc_table_init();
 
 	proc->random_state = SS_RANDOM_DEFAULT_SEED;
 
