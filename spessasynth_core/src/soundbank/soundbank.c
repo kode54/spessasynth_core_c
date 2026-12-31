@@ -525,12 +525,14 @@ void ss_sample_free_data(SS_BasicSample *s) {
 	if(s->owns_raw_data) {
 		ss_mutex_free(s->mutex);
 		ss_file_close(s->audio_file);
+		ss_file_close(s->audio_file_sm24);
 		free(s->compressed_data);
 		free(s->s16le_data);
 		free(s->u8_data);
 	}
 	s->mutex = NULL;
 	s->audio_file = NULL;
+	s->audio_file_sm24 = NULL;
 	s->audio_data = NULL;
 	s->compressed_data = NULL;
 	s->s16le_data = NULL;
