@@ -7,7 +7,6 @@
 
 #define _USE_MATH_DEFINES
 #include <math.h>
-#include <stdlib.h>
 #include <string.h>
 #if __has_include(<spessasynth_core/spessasynth.h>)
 #include <spessasynth_core/synth.h>
@@ -20,64 +19,10 @@
 extern double ss_abs_cents_to_hz(int cents);
 extern double ss_centibel_attenuation_to_gain(double cb);
 
-/* ── Cached coefficient table ───────────────────────────────────────────────
- * Indexed as cache[resonance_cb][cutoff_cents_floor].
- * resonance_cb: 0..960 (limited by SS_GEN_INITIAL_FILTER_Q max)
- * cutoff_cents: 1500..13500
- * We pre-allocate a flat array sized [961][12001].
- */
-#define CACHE_RES_MAX 961
-#define CACHE_CENTS_MIN 1500
-#define CACHE_CENTS_MAX 13500
-#define CACHE_CENTS_SIZE (CACHE_CENTS_MAX - CACHE_CENTS_MIN + 1) /* 12001 */
-
-typedef struct {
-	double a0, a1, a2, a3, a4;
-	bool valid;
-} CachedCoeff;
-
-/* Lazily allocated.  NULL = not yet allocated. */
-static CachedCoeff *coeff_cache = NULL;
-static SS_Mutex *coeff_mutex = NULL;
-
-/* These won't be freed until process termination */
-void ss_lowpass_ensure_cache(void) {
-	if(coeff_cache) return;
-	size_t total = (size_t)CACHE_RES_MAX * (size_t)CACHE_CENTS_SIZE;
-	coeff_cache = (CachedCoeff *)calloc(total, sizeof(CachedCoeff));
-	coeff_mutex = ss_mutex_create();
-}
-
-static CachedCoeff *get_cached(int resonance_cb, int cutoff_cents) {
-	if(!coeff_cache) return NULL;
-	if(resonance_cb < 0 || resonance_cb >= CACHE_RES_MAX) return NULL;
-	if(cutoff_cents < CACHE_CENTS_MIN || cutoff_cents > CACHE_CENTS_MAX) return NULL;
-	int ci = cutoff_cents - CACHE_CENTS_MIN;
-	return &coeff_cache[(size_t)resonance_cb * CACHE_CENTS_SIZE + ci];
-}
-
 /* ── Coefficient calculation ─────────────────────────────────────────────── */
 
 static void calculate_coefficients(SS_LowpassFilter *f, double cutoff_cents) {
 	int ci = (int)cutoff_cents; /* floor */
-	ss_lowpass_ensure_cache();
-	/* Only the lowpass (type 0) is cached; the SFe types compute directly. */
-	CachedCoeff *cached = NULL;
-	if(f->type == 0) {
-		ss_mutex_enter(coeff_mutex);
-		cached = get_cached(f->resonance_cb, ci);
-		if(cached && cached->valid) {
-			f->a0 = cached->a0;
-			f->a1 = cached->a1;
-			f->a2 = cached->a2;
-			f->a3 = cached->a3;
-			f->a4 = cached->a4;
-			ss_mutex_leave(coeff_mutex);
-			return;
-		}
-		ss_mutex_leave(coeff_mutex);
-	}
-
 	double cutoff_hz = ss_abs_cents_to_hz(ci);
 	if(cutoff_hz > f->max_cutoff) cutoff_hz = f->max_cutoff;
 
@@ -115,17 +60,6 @@ static void calculate_coefficients(SS_LowpassFilter *f, double cutoff_cents) {
 	f->a2 = b2 / a0;
 	f->a3 = a1 / a0;
 	f->a4 = a2 / a0;
-
-	if(cached) {
-		ss_mutex_enter(coeff_mutex);
-		cached->a0 = f->a0;
-		cached->a1 = f->a1;
-		cached->a2 = f->a2;
-		cached->a3 = f->a3;
-		cached->a4 = f->a4;
-		cached->valid = true;
-		ss_mutex_leave(coeff_mutex);
-	}
 }
 
 /* ── Public API ──────────────────────────────────────────────────────────── */
@@ -141,16 +75,6 @@ void ss_lowpass_filter_init(SS_LowpassFilter *f, uint32_t sample_rate) {
 	 * apply right away (upstream replaced exponential smoothing 08-11-2026). */
 	f->smoothing_step = 300.0 * (44100.0 / (double)sample_rate);
 	f->initialized = false;
-}
-
-/* Pre-warm the coefficient cache for q=0, fc=1500..13500 (most common). */
-void ss_lowpass_filter_prewarm(uint32_t sample_rate) {
-	SS_LowpassFilter dummy;
-	ss_lowpass_filter_init(&dummy, sample_rate);
-	dummy.resonance_cb = 0;
-	for(int i = CACHE_CENTS_MIN; i <= CACHE_CENTS_MAX; i++) {
-		calculate_coefficients(&dummy, (float)i);
-	}
 }
 
 void ss_lowpass_filter_apply(SS_LowpassFilter *f,

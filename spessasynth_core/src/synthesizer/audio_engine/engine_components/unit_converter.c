@@ -313,7 +313,6 @@ double ss_lanczos(double d) {
 
 /* ── One-time initializer for all lookup tables ─────────────────────────── */
 
-extern void ss_lowpass_ensure_cache(void);
 extern void ss_init_insertion_pan_tables(void);
 
 void ss_unit_converter_init(void) {
@@ -325,5 +324,4 @@ void ss_unit_converter_init(void) {
 	init_lanczos_table();
 	ss_init_pan_table();
 	ss_init_insertion_pan_tables();
-	ss_lowpass_ensure_cache();
 }
