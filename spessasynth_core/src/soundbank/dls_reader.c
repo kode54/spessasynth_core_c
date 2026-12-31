@@ -819,7 +819,10 @@ SS_SoundBank *ss_dls_load(SS_File *main_file, bool riff64) {
 			uint32_t cCues = ss_file_read_le32(chunk.file, pos);
 			pool_count = cCues;
 			pool_offsets = (uint32_t *)malloc(cCues * sizeof(uint32_t));
-			if(!pool_offsets) goto fail;
+			if(!pool_offsets) {
+				ss_riff_close_chunk(&chunk);
+				goto fail;
+			}
 			pos += 4;
 			for(uint32_t i = 0; i < cCues; i++, pos += 4)
 				pool_offsets[i] = ss_file_read_le32(chunk.file, pos);
@@ -846,23 +849,37 @@ SS_SoundBank *ss_dls_load(SS_File *main_file, bool riff64) {
 				while(ss_file_remaining(chunk.file) >= 4 + size_size) {
 					SS_RIFFChunk ins_list;
 					if(!ss_riff_read_chunk(chunk.file, &ins_list, false, riff64)) break;
-					if(strcmp(ins_list.header, "LIST") != 0) continue;
+					if(strcmp(ins_list.header, "LIST") != 0) {
+						ss_riff_close_chunk(&ins_list);
+						continue;
+					}
 					char ins_id[5];
 					ss_file_read_string(ins_list.file, 0, ins_id, 4);
-					if(strcmp(ins_id, "ins ") != 0) continue;
+					if(strcmp(ins_id, "ins ") != 0) {
+						ss_riff_close_chunk(&ins_list);
+						continue;
+					}
 
 					/* Grow instr_entries */
 					if(instr_count >= instr_cap) {
 						instr_cap = instr_cap ? instr_cap * 2 : 16;
 						DLS_InstrEntry *tmp = (DLS_InstrEntry *)realloc(
 						instr_entries, instr_cap * sizeof(DLS_InstrEntry));
-						if(!tmp) goto fail;
+						if(!tmp) {
+							ss_riff_close_chunk(&ins_list);
+							ss_riff_close_chunk(&chunk);
+							goto fail;
+						}
 						instr_entries = tmp;
 					}
 
 					SS_BasicInstrument *inst = (SS_BasicInstrument *)calloc(
 					1, sizeof(SS_BasicInstrument));
-					if(!inst) goto fail;
+					if(!inst) {
+						ss_riff_close_chunk(&ins_list);
+						ss_riff_close_chunk(&chunk);
+						goto fail;
+					}
 					DLS_InstrEntry *entry = &instr_entries[instr_count++];
 					memset(entry, 0, sizeof(*entry));
 					entry->inst = inst;
@@ -895,11 +912,17 @@ SS_SoundBank *ss_dls_load(SS_File *main_file, bool riff64) {
 									SS_RIFFChunk rgn_list;
 									if(!ss_riff_read_chunk(sub.file, &rgn_list,
 									                       false, riff64)) break;
-									if(strcmp(rgn_list.header, "LIST") != 0) continue;
+									if(strcmp(rgn_list.header, "LIST") != 0) {
+										ss_riff_close_chunk(&rgn_list);
+										continue;
+									}
 									char rgn_id[5];
 									ss_file_read_string(rgn_list.file, 0, rgn_id, 4);
 									if(strcmp(rgn_id, "rgn ") != 0 &&
-									   strcmp(rgn_id, "rgn2") != 0) continue;
+									   strcmp(rgn_id, "rgn2") != 0) {
+										ss_riff_close_chunk(&rgn_list);
+										continue;
+									}
 
 									DLS_RegionHeader rh;
 									memset(&rh, 0, sizeof(rh));
@@ -1045,11 +1068,14 @@ SS_SoundBank *ss_dls_load(SS_File *main_file, bool riff64) {
 				}
 			}
 		}
+		ss_riff_close_chunk(&chunk);
 	}
 
 	/* ── Parse wave pool into samples ────────────────────────────────────── */
 	if(has_waves && pool_offsets)
 		parse_wave_pool(waves_file, pool_offsets, pool_count, bank, riff64);
+	ss_file_close(waves_file);
+	waves_file = NULL;
 
 	/* ── MobileBAE 'pgal' instrument aliasing ────────────────────────────── */
 	/*
@@ -1499,6 +1525,7 @@ fail:
 	}
 	free(pool_offsets);
 	if(pgal_file) ss_file_close(pgal_file);
+	ss_file_close(waves_file);
 	ss_soundbank_free(bank);
 	return NULL;
 }
@@ -1526,15 +1553,18 @@ static bool parse_wave_pool(SS_File *waves_file,
 			ss_file_close(wave_file);
 			continue;
 		}
+		ss_file_close(wave_file);
 		if(strcmp(wave_list.header, "LIST") != 0) {
 			ss_riff_close_chunk(&wave_list);
-			ss_file_close(wave_file);
 			continue;
 		}
 
 		char list_id[5];
 		ss_file_read_string(wave_list.file, 0, list_id, 4);
-		if(strcmp(list_id, "wave") != 0) continue;
+		if(strcmp(list_id, "wave") != 0) {
+			ss_riff_close_chunk(&wave_list);
+			continue;
+		}
 
 		SS_BasicSample *s = &bank->samples[i];
 		snprintf(s->name, sizeof(s->name), "Sample%zu", i);
@@ -1613,7 +1643,10 @@ static bool parse_wave_pool(SS_File *waves_file,
 		}
 		ss_riff_close_chunk(&wave_list);
 
-		if(!pcm_data || pcm_len == 0) continue;
+		if(!pcm_data || pcm_len == 0) {
+			ss_file_close(pcm_data);
+			continue;
+		}
 
 		const size_t bytes_per_sample = (bits_per_sample + 7) / 8;
 		const size_t bytes_per_frame = bytes_per_sample * num_channels;
@@ -1650,6 +1683,9 @@ static bool parse_wave_pool(SS_File *waves_file,
 			if(s->loop_end > (uint32_t)total_frames)
 				s->loop_end = (uint32_t)total_frames;
 		}
+
+		/* Not taken by the sample if the format is unsupported */
+		ss_file_close(pcm_data);
 
 		s->mutex = ss_mutex_create();
 		s->owns_raw_data = true;
