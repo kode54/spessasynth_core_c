@@ -12,9 +12,9 @@
 #include "../synthesizer/synth.h"
 #endif
 
-#ifdef _MSC_VER
+#if defined(_MSC_VER) && __has_include("spessasynth_exports.h")
 #include "spessasynth_exports.h"
-#else
+#elif !defined(SPESSASYNTH_EXPORTS)
 #define SPESSASYNTH_EXPORTS
 #endif
 
